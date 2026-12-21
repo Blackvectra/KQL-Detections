@@ -11,12 +11,16 @@
 
 let lookback = 1d;
 let knownAdminHosts = dynamic([]); // add jump boxes / build agents here
+// PowerShell accepts any short form of -EncodedCommand (-e, -ec, -en, -enc ...), with "-", "/" or a long dash.
+// The value must look like base64, so -ExecutionPolicy, -ep and similar do not match.
+let encodedArg = @"(?i)\s[-/\x{2013}\x{2014}]e(?:c|n[a-z]*)?\s+[""']?([A-Za-z0-9+/]{16,}={0,2})(?:[""'\s]|$)";
 DeviceProcessEvents
 | where Timestamp > ago(lookback)
 | where FileName =~ "powershell.exe" or FileName =~ "pwsh.exe"
 | where ProcessCommandLine has_any ("-enc", "-EncodedCommand", "-ec ", "FromBase64String")
+     or ProcessCommandLine matches regex encodedArg
 | where not(DeviceName in~ (knownAdminHosts))
-| extend EncodedBlob = extract(@"(?i)(?:-enc(?:odedcommand)?|-ec)\s+([A-Za-z0-9+/=]{20,})", 1, ProcessCommandLine)
+| extend EncodedBlob = extract(encodedArg, 1, ProcessCommandLine)
 | project Timestamp, DeviceId, DeviceName, AccountName, InitiatingProcessFileName,
           InitiatingProcessCommandLine, ProcessCommandLine, EncodedBlob, ReportId
 | sort by Timestamp desc
