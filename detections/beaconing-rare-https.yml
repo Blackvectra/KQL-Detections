@@ -7,8 +7,9 @@ mitre_attack:
 - T1071.001
 tables:
 - DeviceNetworkEvents
-updated: '2026-06-02'
+updated: '2026-12-21'
 source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1071.001_beaconing-rare-https.md
+changed_from_source: ConnPerMinute is now a decimal; integer division made the 0.5 threshold behave as 1. Added DeviceId and ReportId for use as a custom detection rule.
 description: |-
   Surfaces workstation hosts making sustained outbound HTTPS connections
   to a remote endpoint that is rare across the fleet (low device fan-in

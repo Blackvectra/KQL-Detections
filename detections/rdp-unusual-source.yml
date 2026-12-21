@@ -7,8 +7,9 @@ mitre_attack:
 - T1021.001
 tables:
 - DeviceLogonEvents
-updated: '2026-06-08'
+updated: '2026-12-21'
 source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1021.001_rdp-unusual-source.md
+changed_from_source: Failed logons are now counted only in the 10 minutes before each success; the source joined failures from any time in the window and repeated rows. Added DeviceId for use as a custom detection rule.
 description: |-
   Surfaces successful RDP logons where the source IP is NOT on the
   expected list (helpdesk subnets, jump hosts, admin VPN range,

@@ -2,7 +2,7 @@
 // Technique: T1071.001 - Application Layer Protocol: Web Protocols
 // Data source(s): DeviceNetworkEvents (Defender XDR / MDE)
 // Author: nextlayersec
-// Last updated: 2026-06-02
+// Last updated: 2026-12-21
 //
 // Description:
 //   Surfaces workstation hosts making sustained outbound HTTPS connections
@@ -32,7 +32,8 @@ DeviceNetworkEvents
         and RemoteUrl !endswith ".azure.com"
         and RemoteUrl !endswith ".azureedge.net"
         and RemoteUrl !endswith ".trafficmanager.net"
-| summarize ConnAttempts = count(),
+| summarize arg_max(Timestamp, DeviceId, ReportId),
+            ConnAttempts = count(),
             FirstSeen   = min(Timestamp),
             LastSeen    = max(Timestamp),
             UniqueDevices = dcount(DeviceId),
@@ -42,11 +43,11 @@ DeviceNetworkEvents
 | where UniqueDevices <= maxDevicesPerDestination
 | where ConnAttempts >= minConnections
 | extend DurationMin   = datetime_diff('minute', LastSeen, FirstSeen),
-         ConnPerMinute = ConnAttempts / iff(datetime_diff('minute', LastSeen, FirstSeen) == 0, 1, datetime_diff('minute', LastSeen, FirstSeen))
+         ConnPerMinute = todouble(ConnAttempts) / iff(datetime_diff('minute', LastSeen, FirstSeen) == 0, 1, datetime_diff('minute', LastSeen, FirstSeen))
 // Sustained: at least 30 connections over at least 30 minutes (filters
 // brief one-shot downloads); regular: rate-per-minute > 0.5
 | where DurationMin >= 30 and ConnPerMinute >= 0.5
-| project FirstSeen, LastSeen, DurationMin, RemoteUrl, RemoteIP,
+| project Timestamp, FirstSeen, LastSeen, DurationMin, RemoteUrl, RemoteIP,
           ConnAttempts, ConnPerMinute, UniqueDevices,
-          DeviceSample, ProcessSample
+          DeviceSample, ProcessSample, DeviceId, ReportId
 | sort by ConnAttempts desc

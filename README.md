@@ -48,8 +48,8 @@ Full notes on logic, false positives, tuning and response are linked from `sourc
 | [New Run / RunOnce key written by non-installer process](detections/runkey-persistence.kql) | Medium | T1547.001 | `DeviceRegistryEvents` |
 | [Delivered inbound phish — attachment + link to credential harvester on abused free hosting](detections/attachment-link-credential-harvester.kql) | Medium | T1566.001, T1204.002, T1656 | `EmailAttachmentInfo`, `EmailEvents`, `EmailUrlInfo` |
 
-Three of these differ from the original to fix errors that stopped them running: see `changed_from_source` in the
-`.yml` for mass file rename, LSASS access and risky sign-in.
+Most of these differ from the original to fix errors or to return the columns a custom detection rule needs: see
+`changed_from_source` in each `.yml`.
 
 ### Hunting queries
 

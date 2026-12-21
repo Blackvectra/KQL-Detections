@@ -3,7 +3,7 @@
 // Data source(s): DeviceProcessEvents (Defender XDR / MDE),
 //                 SecurityEvent (Windows EVTX 4698/4702 fallback)
 // Author: nextlayersec
-// Last updated: 2026-06-11
+// Last updated: 2026-12-21
 //
 // Description:
 //   Surfaces scheduled task creates / changes that are NOT done by a
@@ -69,7 +69,7 @@ DeviceProcessEvents
 | extend B_NotInstaller  = iff(not(InitName in~ (knownInstallers)), 1, 0)
 | extend B_WritableInit  = iff(InitPath has_any (worldWritable), 1, 0)
 | extend B_UnsignedInit  = iff(InitSigner == "" or InitSigner == "unknown" or InitSigner == "unsigned", 1, 0)
-| extend B_LolbinSink    = iff(extract(@'(?:/tr|--task-run|TaskRun|/action|/exec)\s+"?([^"\s,]+)', 1, Cmd) has_any (lolbinSinks), 1, 0)
+| extend B_LolbinSink    = iff(extract(@"(?:[/-]tr|-execute)\s+[""']*([^""'\s,]+)", 1, Cmd) has_any (lolbinSinks), 1, 0)
 //
 | where B_NotInstaller == 1
 //
@@ -77,7 +77,7 @@ DeviceProcessEvents
 | extend Severity  = case(
     B_WritableInit == 1 or B_UnsignedInit == 1 or B_LolbinSink == 1, "High",
     "Medium")
-| project Timestamp, DeviceName, AccountName,
+| project Timestamp, DeviceId, DeviceName, AccountName,
           InitiatingImage = InitiatingProcessFolderPath,
           InitiatingCmd   = InitiatingProcessCommandLine,
           ScheduledTaskCmd = ProcessCommandLine,

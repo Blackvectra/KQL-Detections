@@ -2,7 +2,7 @@
 // Technique: T1021.001 - Remote Services: Remote Desktop Protocol
 // Data source(s): DeviceLogonEvents (Defender XDR / MDE), SecurityEvent (Windows EVTX)
 // Author: nextlayersec
-// Last updated: 2026-06-08
+// Last updated: 2026-12-21
 //
 // Description:
 //   Surfaces successful RDP logons where the source IP is NOT on the
@@ -38,11 +38,24 @@ let jumpHosts = dynamic([
     // exact IPs of jump hosts; example: "10.20.5.5", "10.20.5.6"
 ]);
 
-DeviceLogonEvents
+let RdpSuccess = DeviceLogonEvents
 | where Timestamp > ago(lookback)
 | where LogonType == "RemoteInteractive"
 | where ActionType == "LogonSuccess"
-| where isnotempty(RemoteIP)
+| where isnotempty(RemoteIP);
+// Failures counted per logon, only in the 10 minutes before it.
+let FailBursts = RdpSuccess
+| project DeviceId, RemoteIP, ReportId, SuccessTime = Timestamp
+| join kind=inner (
+    DeviceLogonEvents
+    | where Timestamp > ago(lookback + 10m)
+    | where LogonType == "RemoteInteractive"
+    | where ActionType == "LogonFailed"
+    | project DeviceId, RemoteIP, FailTime = Timestamp
+  ) on DeviceId, RemoteIP
+| where FailTime between ((SuccessTime - 10m) .. SuccessTime)
+| summarize FailCount = count() by DeviceId, RemoteIP, ReportId, Timestamp = SuccessTime;
+RdpSuccess
 //
 // Tag external source — anything NOT in RFC1918 / loopback / CGNAT.
 | extend B_External = iff(
@@ -59,14 +72,8 @@ DeviceLogonEvents
 | extend InJumpHostList = iff(RemoteIP in (jumpHosts), 1, 0)
 | extend B_UnexpectedInt = iff(B_External == 0 and InAdminSubnet == 0 and InJumpHostList == 0, 1, 0)
 //
-// Tag success-after-fails — preceding 10-minute window per (source,dest).
-| join kind=leftouter (
-    DeviceLogonEvents
-    | where Timestamp > ago(lookback + 10m)
-    | where LogonType == "RemoteInteractive"
-    | where ActionType == "LogonFailed"
-    | summarize FailCount = count() by DeviceName, RemoteIP, bin(Timestamp, 10m)
-  ) on DeviceName, RemoteIP
+// Tag success-after-fails.
+| join kind=leftouter FailBursts on DeviceId, RemoteIP, ReportId, Timestamp
 | extend B_SuccessAfterFails = iff(FailCount >= 5, 1, 0)
 //
 | where (B_External + B_UnexpectedInt + B_SuccessAfterFails) > 0
@@ -76,7 +83,7 @@ DeviceLogonEvents
     B_External == 1 or B_SuccessAfterFails == 1, "High",
     B_UnexpectedInt == 1, "Medium",
     "Low")
-| project Timestamp, DeviceName, AccountName, AccountDomain,
+| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain,
           RemoteIP, RemoteDeviceName, Severity, RiskScore,
           B_External, B_UnexpectedInt, B_SuccessAfterFails, FailCount, ReportId
 | sort by Timestamp desc

@@ -2,7 +2,7 @@
 // Technique: T1547.001 - Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder
 // Data source(s): DeviceRegistryEvents (Defender XDR / MDE)
 // Author: nextlayersec
-// Last updated: 2026-06-02
+// Last updated: 2026-12-21
 //
 // Description:
 //   Catches a process writing a value to a Run / RunOnce key for either the
@@ -17,9 +17,7 @@ let runKeySuffixes = dynamic([
     @"\Software\Microsoft\Windows\CurrentVersion\RunOnce",
     @"\Software\Microsoft\Windows\CurrentVersion\RunOnceEx",
     @"\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run",
-    @"\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\RunOnce",
-    @"\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell",
-    @"\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Userinit"
+    @"\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\RunOnce"
 ]);
 let knownInstallers = dynamic([
     "msiexec.exe", "setup.exe", "install.exe", "trustedinstaller.exe",
@@ -30,12 +28,14 @@ DeviceRegistryEvents
 | where Timestamp > ago(lookback)
 | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
 | where RegistryKey has_any (runKeySuffixes)
+     // Shell and Userinit are values under the Winlogon key, not keys of their own.
+     or (RegistryKey endswith @"\Microsoft\Windows NT\CurrentVersion\Winlogon" and RegistryValueName in~ ("Shell", "Userinit"))
 | where isnotempty(RegistryValueData)
 | where not(InitiatingProcessFileName in~ (knownInstallers))
 | where InitiatingProcessVersionInfoCompanyName !contains "Microsoft"
 | extend WroteToHKCU = RegistryKey startswith @"HKEY_CURRENT_USER" or RegistryKey contains @"\HKCU\",
          WroteToHKLM = RegistryKey startswith @"HKEY_LOCAL_MACHINE" or RegistryKey contains @"\HKLM\"
-| project Timestamp, DeviceName, AccountName,
+| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,
           RegistryKey, RegistryValueName, RegistryValueData,
           InitiatingProcessFileName, InitiatingProcessCommandLine,
           InitiatingProcessFolderPath, InitiatingProcessVersionInfoCompanyName,
