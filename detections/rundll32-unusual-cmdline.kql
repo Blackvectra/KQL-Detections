@@ -2,7 +2,7 @@
 // Technique: T1218.011 - System Binary Proxy Execution: Rundll32
 // Data source(s): DeviceProcessEvents (Defender XDR / MDE)
 // Author: nextlayersec
-// Last updated: 2026-06-08
+// Last updated: 2026-12-21
 //
 // Description:
 //   Surfaces rundll32.exe invocations that exhibit the high-fidelity
@@ -70,14 +70,15 @@ DeviceProcessEvents
 | extend ParentLo = tolower(InitiatingProcessFileName)
 | extend ImageLo  = tolower(FolderPath)
 //
+// The executable is often quoted ("...\rundll32.exe" x.dll), so each pattern allows a closing quote.
 // ---- branches: tag every suspicious pattern individually ------------
 //
 | extend B_Protocol = iff(Cmd has_any (evilProtocols), 1, 0)
-| extend B_UNCorHTTP = iff(Cmd matches regex @"rundll32(\.exe)?\s+\\\\|rundll32(\.exe)?\s+https?:\/\/", 1, 0)
+| extend B_UNCorHTTP = iff(Cmd matches regex @"rundll32(\.exe)?""?\s+""?(\\\\|https?://)", 1, 0)
 | extend B_Writable = iff(Cmd has_any (worldWritable), 1, 0)
-| extend B_WeirdExt = iff(extract(@"rundll32(?:\.exe)?\s+(?:""([^""]+)""|(\S+))", 1, Cmd) has_any (weirdExt)
-                       or extract(@"rundll32(?:\.exe)?\s+(?:""([^""]+)""|(\S+))", 2, Cmd) has_any (weirdExt), 1, 0)
-| extend B_NoArgs   = iff(Cmd matches regex @"^[a-z0-9\\\:\.\-_]*rundll32(\.exe)?\s*$", 1, 0)
+| extend B_WeirdExt = iff(extract(@"rundll32(?:\.exe)?""?\s+(?:""([^""]+)""|(\S+))", 1, Cmd) has_any (weirdExt)
+                       or extract(@"rundll32(?:\.exe)?""?\s+(?:""([^""]+)""|(\S+))", 2, Cmd) has_any (weirdExt), 1, 0)
+| extend B_NoArgs   = iff(Cmd matches regex @"^""?[a-z0-9\\:.\-_ ]*rundll32(\.exe)?""?\s*$", 1, 0)
 //
 // keep rows with at least one suspicious tag
 | where (B_Protocol + B_UNCorHTTP + B_Writable + B_WeirdExt + B_NoArgs) > 0
@@ -93,7 +94,7 @@ DeviceProcessEvents
     B_Protocol == 1 or B_UNCorHTTP == 1, "High",
     B_Writable == 1 and ParentLo !in~ (knownLegitParents), "High",
     "Medium")
-| project Timestamp, DeviceName, AccountName, Severity, RiskScore,
+| project Timestamp, DeviceId, DeviceName, AccountName, Severity, RiskScore,
           ParentImage = InitiatingProcessFolderPath,
           ParentCmd   = InitiatingProcessCommandLine,
           ChildCmd    = ProcessCommandLine,

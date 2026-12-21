@@ -7,8 +7,9 @@ mitre_attack:
 - T1053.005
 tables:
 - DeviceProcessEvents
-updated: '2026-06-11'
+updated: '2026-12-21'
 source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1053.005_scheduled-task-by-non-installer.md
+changed_from_source: The task action check now also reads -tr and the PowerShell -Execute parameter. Added DeviceId for use as a custom detection rule.
 description: |-
   Surfaces scheduled task creates / changes that are NOT done by a
   known installer / system process. The scheduled-task service is

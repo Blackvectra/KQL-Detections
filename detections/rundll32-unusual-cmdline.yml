@@ -7,8 +7,9 @@ mitre_attack:
 - T1218.011
 tables:
 - DeviceProcessEvents
-updated: '2026-06-08'
+updated: '2026-12-21'
 source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1218.011_rundll32-unusual-cmdline.md
+changed_from_source: UNC or HTTP, disguised extension and no-argument checks now match when the rundll32.exe path is quoted. Added DeviceId for use as a custom detection rule.
 description: |-
   Surfaces rundll32.exe invocations that exhibit the high-fidelity
   abuse patterns instead of normal Windows behavior:

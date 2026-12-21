@@ -2,7 +2,7 @@
 // Technique: T1003.001 - OS Credential Dumping: LSASS Memory
 // Data source(s): DeviceEvents (ActionType == "OpenProcessApiCall"), DeviceProcessEvents
 // Author: nextlayersec
-// Last updated: 2026-05-27
+// Last updated: 2026-12-21
 //
 // Description:
 //   Surfaces processes opening a handle to lsass.exe with credential-dump-capable
@@ -23,7 +23,7 @@ DeviceEvents
 | where binary_and(Rights, credDumpBits) != 0
 | where not(InitiatingProcessFileName in~ (knownGoodImages))
 | where InitiatingProcessVersionInfoCompanyName !contains "Microsoft"
-| project Timestamp, DeviceName, AccountName,
+| project Timestamp, DeviceId, DeviceName, AccountName,
           InitiatingProcessFileName, InitiatingProcessCommandLine,
           InitiatingProcessVersionInfoCompanyName,
           InitiatingProcessParentFileName, Rights, ReportId
