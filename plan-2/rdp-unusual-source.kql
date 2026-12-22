@@ -1,6 +1,7 @@
 // Title: RDP from unusual source
 // Severity: Medium
 // Status: Testing
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1021.001
 // Tables: DeviceLogonEvents
 // Author: nextlayersec

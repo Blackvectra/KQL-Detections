@@ -1,6 +1,7 @@
 // Title: Ransomware Precursor: First-Seen Remote Access Tool
 // Severity: Medium
 // Status: Draft
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1219.002
 // Tables: DeviceProcessEvents
 // Author: Matthew Levorson

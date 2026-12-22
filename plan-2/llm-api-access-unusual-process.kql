@@ -1,6 +1,7 @@
 // Title: AI Abuse: LLM API Access from a Script or Unusual Process
 // Severity: Medium
 // Status: Draft
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1102, T1071.001, T1059
 // Tables: DeviceNetworkEvents
 // Author: Matthew Levorson

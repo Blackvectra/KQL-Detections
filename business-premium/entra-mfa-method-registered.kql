@@ -1,0 +1,50 @@
+// Title: New MFA method registered
+// Severity: Medium
+// Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID audit logs. Sign-in logs are
+//   optional.
+// MITRE ATT&CK: T1098.005, T1556.006
+// Tables: AuditLogs, SigninLogs
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/entra/identity/monitoring-health/reference-audit-activities
+//
+// Description:
+//   A user, or an administrator acting for them, registered a new MFA method. Attackers register their own
+//   phone or app after taking over an account, which keeps their access after a password reset.
+//   Severity is High when the address used is not one the user signed in from during the baseline period.
+//   Otherwise it is Medium, including for new users, who have no baseline.
+//   Known benign activity: new starters and replaced phones. Confirm with the user by phone.
+//   Response: remove the method, revoke sessions, reset the password, then check inbox rules.
+//   Coverage: SigninLogs is optional. Without it every row is Medium. A user working somewhere new can show
+//   as High.
+//   Deployment: set lookback to match how often the rule runs. The rule needs a 14 day query period for the
+//   baseline.
+//
+// Notes:
+//   "Failed to resolve table" means not assessed, not clean.
+
+let lookback = 1d;  // match to how often the rule runs
+let baseline = 14d; // sign-ins before the lookback, used to learn each user's normal addresses
+// isfuzzy lets the query run when the workspace has no SigninLogs table.
+let KnownIPs = union isfuzzy=true (datatable(UserId:string, IPAddress:string)[]),
+    (SigninLogs
+    | where TimeGenerated between (ago(baseline) .. ago(lookback))
+    | where ResultType == "0"
+    | project UserId, IPAddress)
+    | summarize UsualIPs = make_set(IPAddress, 200) by UserId;
+AuditLogs
+| where TimeGenerated > ago(lookback)
+| where OperationName in~ ("User registered security info", "Admin registered security info", "Add Passkey (device-bound)")
+| where Result =~ "success"
+| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)),
+         ActorId = tostring(InitiatedBy.user.id),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         User = tostring(TargetResources[0].userPrincipalName)
+| join kind=leftouter KnownIPs on $left.ActorId == $right.UserId
+| extend HasBaseline = array_length(UsualIPs) > 0
+| extend NewAddress = HasBaseline and isnotempty(ActorIP) and not(set_has_element(UsualIPs, ActorIP))
+| extend Severity = iff(NewAddress, "High", "Medium")
+| project TimeGenerated, Severity, User, Actor, ActorIP, NewAddress, HasBaseline, OperationName, ResultReason, CorrelationId
+| order by Severity asc, TimeGenerated desc

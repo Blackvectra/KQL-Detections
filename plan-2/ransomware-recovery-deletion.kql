@@ -1,6 +1,7 @@
 // Title: Ransomware Precursor: Shadow Copy, Backup or Recovery Deletion
 // Severity: High
 // Status: Draft
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1490
 // Tables: DeviceProcessEvents
 // Author: Matthew Levorson

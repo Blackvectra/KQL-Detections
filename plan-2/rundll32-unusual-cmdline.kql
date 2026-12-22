@@ -1,6 +1,7 @@
 // Title: rundll32.exe with unusual command line
 // Severity: Medium
 // Status: Testing
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1218.011
 // Tables: DeviceProcessEvents
 // Author: nextlayersec

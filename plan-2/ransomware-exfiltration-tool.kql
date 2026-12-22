@@ -1,6 +1,7 @@
 // Title: Ransomware Precursor: Data Exfiltration Tool Execution
 // Severity: Medium
 // Status: Draft
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1567.002, T1048
 // Tables: DeviceProcessEvents
 // Author: Matthew Levorson

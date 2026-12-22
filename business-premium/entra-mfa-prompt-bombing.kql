@@ -1,14 +1,13 @@
 // Title: Entra ID repeated MFA failures (prompt bombing)
 // Severity: Medium
 // Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID sign-in logs.
 // MITRE ATT&CK: T1621
 // Tables: SigninLogs
 // Author: Matthew Levorson
 // Created: 2026-12-22
 // Updated: 2026-12-22
 // Reference: https://learn.microsoft.com/entra/identity/authentication/howto-mfa-reporting
-// Licensing: Needs Entra ID sign-in logs streamed to a Microsoft Sentinel workspace, which requires Entra ID
-//   P1 or P2.
 //
 // Description:
 //   A user failed or ignored several MFA challenges in a short time. The password was accepted each time, so

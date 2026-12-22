@@ -1,6 +1,7 @@
 // Title: Entra ID application consent or permission granted
 // Severity: Medium
 // Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID audit logs.
 // MITRE ATT&CK: T1528, T1098.003
 // Tables: AuditLogs
 // Author: Matthew Levorson
@@ -8,7 +9,6 @@
 // Updated: 2026-12-22
 // Reference: https://learn.microsoft.com/security/zero-trust/security-operations-playbook-compromised-malicious-app
 // Reference: https://learn.microsoft.com/entra/architecture/security-operations-applications
-// Licensing: Needs Entra ID audit logs streamed to a Microsoft Sentinel workspace.
 //
 // Description:
 //   An application was granted access to tenant data, by user consent, admin consent, a delegated permission

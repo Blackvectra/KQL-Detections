@@ -1,6 +1,7 @@
 // Title: Ransomware Precursor: Defender Disabled or Event Logs Cleared
 // Severity: High
 // Status: Draft
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1685, T1685.001, T1685.005, T1688
 // Tables: DeviceProcessEvents
 // Author: Matthew Levorson

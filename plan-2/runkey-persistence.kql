@@ -1,6 +1,7 @@
 // Title: New Run / RunOnce key written by non-installer process
 // Severity: Medium
 // Status: Testing
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1547.001
 // Tables: DeviceRegistryEvents
 // Author: nextlayersec

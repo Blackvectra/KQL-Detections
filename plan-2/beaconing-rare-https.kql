@@ -1,6 +1,7 @@
 // Title: Beacon-like outbound HTTPS to rare destination
 // Severity: Medium
 // Status: Testing
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1071.001
 // Tables: DeviceNetworkEvents
 // Author: nextlayersec

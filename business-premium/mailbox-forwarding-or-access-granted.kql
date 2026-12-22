@@ -1,14 +1,13 @@
 // Title: Mailbox forwarding set or mailbox access granted
 // Severity: High
 // Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with the Microsoft 365 connector (Exchange).
 // MITRE ATT&CK: T1114.003, T1098.002
 // Tables: OfficeActivity
 // Author: Matthew Levorson
 // Created: 2026-12-22
 // Updated: 2026-12-22
 // Reference: https://learn.microsoft.com/purview/audit-troubleshooting-scenarios#determine-who-set-up-email-forwarding-for-a-mailbox
-// Licensing: Needs the Microsoft 365 connector (Exchange) in a Microsoft Sentinel workspace, and mailbox and
-//   unified auditing turned on.
 //
 // Description:
 //   Forwarding was set on a mailbox, or an account was given Full Access or Send As. Attackers use both to

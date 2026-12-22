@@ -1,14 +1,13 @@
 // Title: Entra ID device code sign-in
 // Severity: High
 // Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID sign-in logs.
 // MITRE ATT&CK: T1528, T1078.004
 // Tables: SigninLogs
 // Author: Matthew Levorson
 // Created: 2026-12-22
 // Updated: 2026-12-22
 // Reference: https://learn.microsoft.com/entra/identity/conditional-access/concept-authentication-flows
-// Licensing: Needs Entra ID sign-in logs streamed to a Microsoft Sentinel workspace, which requires Entra ID
-//   P1 or P2.
 //
 // Description:
 //   A user completed a sign-in with the device code flow. In device code phishing the attacker starts the

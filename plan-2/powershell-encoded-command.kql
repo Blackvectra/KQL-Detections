@@ -1,6 +1,7 @@
 // Title: PowerShell encoded command execution
 // Severity: Medium
 // Status: Testing
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1059.001
 // Tables: DeviceProcessEvents
 // Author: nextlayersec

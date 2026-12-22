@@ -1,0 +1,51 @@
+// Title: Suspicious inbox rule created or changed
+// Severity: Medium
+// Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with the Microsoft 365 connector (Exchange).
+// MITRE ATT&CK: T1564.008, T1114.003
+// Tables: OfficeActivity
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/purview/audit-troubleshooting-scenarios#determine-if-a-user-created-an-inbox-rule
+//
+// Description:
+//   An inbox rule was created or changed that forwards, deletes or hides mail, has a throwaway name such as "."
+//   or "..", or looks for payment or security words. After taking over a mailbox, attackers use these rules to
+//   hide replies and warnings from the owner. No risky sign-in is required for this to report.
+//   Severity is High when two or more signals are present, otherwise Medium.
+//   Known benign activity: users sorting newsletters into Archive or forwarding to a colleague. Check
+//   ForwardsTo, the folder and ClientIP before escalating.
+//   Response: remove the rule, revoke sessions, reset the password, then check forwarding and MFA methods.
+//   Coverage: rules changed from the Outlook desktop client (UpdateInboxRules) are logged in another layout.
+//   They are matched on raw text, so their detail columns can be empty; read RawDetails.
+//   Deployment: set lookback to match how often the rule runs.
+//
+// Notes:
+//   "Failed to resolve table" means not assessed, not clean.
+
+let lookback = 1d; // match to how often the rule runs
+let hidingFolders = @"(?i)(rss|conversation history|archive|junk|deleted items|sync issues|notes)";
+let lureWords = @"(?i)(invoice|payment|wire|bank|remittance|payroll|ach\b|w-?9|password|hack|phish|compromis|suspicious|security alert|docusign)";
+OfficeActivity
+| where TimeGenerated > ago(lookback)
+| where Operation in~ ("New-InboxRule", "Set-InboxRule", "UpdateInboxRules")
+| extend DesktopClient = Operation =~ "UpdateInboxRules"
+// Parameters is a JSON array of {"Name","Value"} pairs. A missing parameter gives an empty string.
+| extend RuleName = extract(@'"Name"\s*:\s*"Name"\s*,\s*"Value"\s*:\s*"((?:[^"\\]|\\.)*)"', 1, Parameters),
+         ForwardsTo = extract(@'"Name"\s*:\s*"(?:ForwardTo|RedirectTo|ForwardAsAttachmentTo)"\s*,\s*"Value"\s*:\s*"((?:[^"\\]|\\.)+)"', 1, Parameters),
+         MovesTo = extract(@'"Name"\s*:\s*"MoveToFolder"\s*,\s*"Value"\s*:\s*"((?:[^"\\]|\\.)*)"', 1, Parameters),
+         Deletes = Parameters matches regex @'(?i)"Name"\s*:\s*"(?:SoftDeleteMessage|DeleteMessage)"\s*,\s*"Value"\s*:\s*"True"',
+         LooksFor = extract(@'"Name"\s*:\s*"(?:SubjectOrBodyContainsWords|SubjectContainsWords|BodyContainsWords)"\s*,\s*"Value"\s*:\s*"((?:[^"\\]|\\.)*)"', 1, Parameters),
+         RawDetails = strcat(Parameters, " ", tostring(OperationProperties))
+| extend Signals = array_concat(
+    iff(isnotempty(ForwardsTo) or (DesktopClient and RawDetails matches regex @"(?i)forward|redirect"), dynamic(["Forwards mail"]), dynamic([])),
+    iff(Deletes or (DesktopClient and RawDetails matches regex @'(?i)"[^"]*delete[^"]*"'), dynamic(["Deletes mail"]), dynamic([])),
+    iff(MovesTo matches regex hidingFolders, dynamic(["Moves mail to a rarely read folder"]), dynamic([])),
+    iff(isnotempty(RuleName) and RuleName matches regex @"^(?:[^\pL\pN]+|.{1,2})$", dynamic(["Throwaway rule name"]), dynamic([])),
+    iff(LooksFor matches regex lureWords, dynamic(["Looks for payment or security words"]), dynamic([])))
+| where array_length(Signals) > 0
+| extend Severity = iff(array_length(Signals) >= 2, "High", "Medium")
+| project TimeGenerated, Severity, Actor = UserId, ClientIP, Signals, RuleName, ForwardsTo, MovesTo, Deletes,
+    LooksFor, Operation, Mailbox = OfficeObjectId, RawDetails
+| order by Severity asc, TimeGenerated desc

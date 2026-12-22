@@ -1,6 +1,7 @@
 // Title: Ransomware Impact: Mass File Encryption or Ransom Note Drop
 // Severity: Critical
 // Status: Draft
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1486
 // Tables: DeviceFileEvents
 // Author: Matthew Levorson

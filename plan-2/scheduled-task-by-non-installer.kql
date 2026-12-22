@@ -1,6 +1,7 @@
 // Title: Scheduled task created or modified by a non-installer process
 // Severity: Medium
 // Status: Testing
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1053.005
 // Tables: DeviceProcessEvents
 // Author: nextlayersec

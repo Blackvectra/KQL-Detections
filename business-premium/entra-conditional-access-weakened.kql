@@ -1,13 +1,13 @@
 // Title: Entra ID Conditional Access policy changed or deleted
 // Severity: High
 // Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID audit logs.
 // MITRE ATT&CK: T1556.009
 // Tables: AuditLogs
 // Author: Matthew Levorson
 // Created: 2026-12-22
 // Updated: 2026-12-22
 // Reference: https://learn.microsoft.com/entra/identity/monitoring-health/reference-audit-activities
-// Licensing: Needs Entra ID audit logs streamed to a Microsoft Sentinel workspace.
 //
 // Description:
 //   A Conditional Access policy was changed or deleted, or a named location was added, changed or deleted.
