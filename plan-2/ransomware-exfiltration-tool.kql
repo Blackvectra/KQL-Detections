@@ -1,4 +1,4 @@
-// Title: Ransomware Precursor: Data Exfiltration Tool Execution
+// Title: Data exfiltration tool execution
 // Severity: Medium
 // Status: Draft
 // Requires: Defender for Endpoint Plan 2.
@@ -24,7 +24,6 @@
 //   activity on the same device. Not yet validated against a live tenant.
 //
 // Notes:
-//   MITRE ATT&CK: T1567.002 Exfiltration to Cloud Storage; T1048 Exfiltration Over Alternative Protocol
 //   Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
 //     table" error means this tenant was not assessed; it is not a clean result.
 //   Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was

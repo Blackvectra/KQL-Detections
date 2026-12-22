@@ -1,11 +1,11 @@
-// Title: RDP from unusual source
+// Title: RDP from an unusual source
 // Severity: Medium
 // Status: Testing
 // Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1021.001
 // Tables: DeviceLogonEvents
-// Author: nextlayersec
-// Updated: 2026-12-21
+// Author: Matthew Levorson
+// Updated: 2026-12-22
 // Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1021.001_rdp-unusual-source.md
 // Changed from source: Failed logons are now counted only in the 10 minutes before each success; the source
 //   joined failures from any time in the window and repeated rows. Added DeviceId for use as a custom detection
@@ -23,7 +23,7 @@
 //                      RFC1918/CGNAT). RDP from the internet is almost
 //                      never legitimate even when the firewall allows it.
 //     B_UnexpectedInt — source IP is internal but NOT on the allowlist
-//                      of admin subnets / jump hosts.
+//                      of admin subnets / jump hosts. Off until you fill one in.
 //     B_SuccessAfterFails — at least 5 failed logons from the same source
 //                      to the same target within 10 minutes immediately
 //                      before the success.
@@ -31,23 +31,14 @@
 //   Severity dial:
 //     High → B_External OR B_SuccessAfterFails
 //     Med  → B_UnexpectedInt without the burst pattern
-//
-// Notes:
-//   Technique: T1021.001 - Remote Services: Remote Desktop Protocol
-//   Data source(s): DeviceLogonEvents (Defender XDR / MDE), SecurityEvent (Windows EVTX)
 
 let lookback = 1d;
 
-// Allowlist — the only IPs / subnets that legitimately establish RDP.
-// EDIT per environment. Empty arrays disable the corresponding branch.
-let adminSubnets = dynamic([
-    "10.10.0.0/24",       // helpdesk admin subnet
-    "10.10.1.0/24",       // engineering admin subnet
-    "10.99.0.0/24"        // admin VPN range
-]);
-let jumpHosts = dynamic([
-    // exact IPs of jump hosts; example: "10.20.5.5", "10.20.5.6"
-]);
+// The only internal sources that should use RDP. While both lists are empty, internal sources are not reported
+// as unexpected; external sources and logons after repeated failures always are.
+let adminSubnets = dynamic([]); // e.g. dynamic(["10.10.0.0/24", "10.99.0.0/24"])
+let jumpHosts = dynamic([]);    // e.g. dynamic(["10.20.5.5"])
+let allowlistSet = array_length(adminSubnets) + array_length(jumpHosts) > 0;
 
 let RdpSuccess = DeviceLogonEvents
 | where Timestamp > ago(lookback)
@@ -60,7 +51,8 @@ let FailBursts = RdpSuccess
 | join kind=inner (
     DeviceLogonEvents
     | where Timestamp > ago(lookback + 10m)
-    | where LogonType == "RemoteInteractive"
+    // With Network Level Authentication, a failed RDP password can be logged as a Network logon.
+    | where LogonType in ("RemoteInteractive", "Network")
     | where ActionType == "LogonFailed"
     | project DeviceId, RemoteIP, FailTime = Timestamp
   ) on DeviceId, RemoteIP
@@ -81,7 +73,7 @@ RdpSuccess
     array_length(adminSubnets) > 0
         and ipv4_is_in_any_range(RemoteIP, adminSubnets), 1, 0)
 | extend InJumpHostList = iff(RemoteIP in (jumpHosts), 1, 0)
-| extend B_UnexpectedInt = iff(B_External == 0 and InAdminSubnet == 0 and InJumpHostList == 0, 1, 0)
+| extend B_UnexpectedInt = iff(allowlistSet and B_External == 0 and InAdminSubnet == 0 and InJumpHostList == 0, 1, 0)
 //
 // Tag success-after-fails.
 | join kind=leftouter FailBursts on DeviceId, RemoteIP, ReportId, Timestamp

@@ -1,26 +1,23 @@
-// Title: New Run / RunOnce key written by non-installer process
+// Title: Run or RunOnce key written by a non-installer process
 // Severity: Medium
 // Status: Testing
 // Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1547.001
 // Tables: DeviceRegistryEvents
-// Author: nextlayersec
-// Updated: 2026-12-21
+// Author: Matthew Levorson
+// Updated: 2026-12-22
 // Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1547.001_runkey-persistence.md
 // Changed from source: Replaced AccountName, which DeviceRegistryEvents does not have, with
 //   InitiatingProcessAccountName. Winlogon Shell and Userinit are now matched as value names. Added DeviceId for
-//   use as a custom detection rule.
+//   use as a custom detection rule. Microsoft scripting tools are no longer excluded.
 //
 // Description:
 //   Catches a process writing a value to a Run / RunOnce key for either the
 //   current user (HKCU) or the whole machine (HKLM) when the initiating
-//   process is NOT a known installer / Microsoft-signed binary. The pattern
+//   process is not a known installer or another Microsoft program. Tools such
+//   as reg.exe and PowerShell are always reported. The pattern
 //   covers user-mode persistence used by commodity loaders, info-stealers,
 //   and post-exploitation toolkits.
-//
-// Notes:
-//   Technique: T1547.001 - Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder
-//   Data source(s): DeviceRegistryEvents (Defender XDR / MDE)
 
 let lookback = 1d;
 let runKeySuffixes = dynamic([
@@ -28,12 +25,18 @@ let runKeySuffixes = dynamic([
     @"\Software\Microsoft\Windows\CurrentVersion\RunOnce",
     @"\Software\Microsoft\Windows\CurrentVersion\RunOnceEx",
     @"\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run",
-    @"\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\RunOnce"
+    @"\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\RunOnce",
+    @"\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run"
 ]);
 let knownInstallers = dynamic([
     "msiexec.exe", "setup.exe", "install.exe", "trustedinstaller.exe",
     "OneDriveSetup.exe", "TeamsUpdate.exe", "Update.exe", "vc_redist.x64.exe",
     "vc_redist.x86.exe", "GoogleUpdate.exe", "MicrosoftEdgeUpdate.exe"
+]);
+// Built-in Windows tools that attackers use to write these keys. Never excluded, although Microsoft makes them.
+let scriptableTools = dynamic([
+    "reg.exe", "regedit.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe",
+    "mshta.exe", "rundll32.exe", "regsvr32.exe", "wmiprvse.exe", "msbuild.exe", "installutil.exe"
 ]);
 DeviceRegistryEvents
 | where Timestamp > ago(lookback)
@@ -43,7 +46,8 @@ DeviceRegistryEvents
      or (RegistryKey endswith @"\Microsoft\Windows NT\CurrentVersion\Winlogon" and RegistryValueName in~ ("Shell", "Userinit"))
 | where isnotempty(RegistryValueData)
 | where not(InitiatingProcessFileName in~ (knownInstallers))
-| where InitiatingProcessVersionInfoCompanyName !contains "Microsoft"
+| where InitiatingProcessFileName in~ (scriptableTools)
+     or InitiatingProcessVersionInfoCompanyName !contains "Microsoft"
 | extend WroteToHKCU = RegistryKey startswith @"HKEY_CURRENT_USER" or RegistryKey contains @"\HKCU\",
          WroteToHKLM = RegistryKey startswith @"HKEY_LOCAL_MACHINE" or RegistryKey contains @"\HKLM\"
 | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,

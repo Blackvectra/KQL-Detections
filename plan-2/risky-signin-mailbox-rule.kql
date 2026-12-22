@@ -1,12 +1,12 @@
-// Title: Entra ID risky sign-in followed by mailbox-rule creation
+// Title: Risky sign-in followed by an inbox rule change
 // Severity: High
 // Status: Testing
 // Requires: Entra ID P2 for the risk levels, plus a Microsoft Sentinel workspace with Entra ID sign-in and
 //   Exchange logs.
 // MITRE ATT&CK: T1078.004, T1564.008, T1098.005
 // Tables: OfficeActivity, SigninLogs
-// Author: nextlayersec
-// Updated: 2026-06-04
+// Author: Matthew Levorson
+// Updated: 2026-12-22
 // Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1078.004_risky-signin-mailbox-rule.md
 // Changed from source: Replaced unsupported JMESPath filters with extract() on Parameters.
 //
@@ -17,32 +17,27 @@
 //   the victim doesn't notice the wire-fraud / consent-grant emails the
 //   attacker is sending). This rule joins a risky-but-successful Entra
 //   sign-in to a New-InboxRule / Set-InboxRule / UpdateInboxRules event
-//   from the same user within 10 minutes.
+//   from the same user within one hour.
+//   Risk that was dismissed or remediated is ignored.
 //
-//   Pair with the AiTM phishing-kit TTP write-up at:
-//     threat-intelligence/ttps/aitm-phishing-kits.md
-//
-// Notes:
-//   Technique: T1078.004 - Valid Accounts: Cloud Accounts (post-AiTM)
-//   Related: T1564.008 - Email Hiding Rules; T1098.005 - Account Manipulation
-//   Data source(s): SigninLogs (Entra ID) + OfficeActivity (Exchange UAL) — Sentinel
+//   Related: business-premium/mailbox-suspicious-inbox-rule.kql reports suspicious rules without needing risk data.
 
 let lookback = 1d;
-let pairWindow = 10m;
+let pairWindow = 1h; // longest time between the risky sign-in and the rule change
 let RiskySignins =
     SigninLogs
     | where TimeGenerated > ago(lookback)
-    | where ResultType == 0                              // sign-in succeeded
+    | where ResultType == "0"                              // sign-in succeeded
     | where RiskLevelDuringSignIn in~ ("medium", "high")
             or RiskLevelAggregated in~ ("medium", "high")
-            or RiskState !in~ ("none", "")
+            or RiskState in~ ("atRisk", "confirmedCompromised")
     | project SigninTime           = TimeGenerated,
               Upn                  = tolower(UserPrincipalName),
               SigninIP             = IPAddress,
               SigninLocation       = strcat(tostring(LocationDetails.city), ", ", tostring(LocationDetails.countryOrRegion)),
               SigninApp            = AppDisplayName,
               SigninCorrelationId  = CorrelationId,
-              SigninRiskLevel      = coalesce(RiskLevelDuringSignIn, RiskLevelAggregated),
+              SigninRiskLevel      = iff(RiskLevelDuringSignIn in~ ("", "none", "hidden"), RiskLevelAggregated, RiskLevelDuringSignIn),
               SigninDeviceCompliant = tostring(DeviceDetail.isCompliant);
 let RuleOps =
     OfficeActivity
@@ -57,7 +52,7 @@ let RuleOps =
               Parameters;
 RiskySignins
 | join kind=inner RuleOps on Upn
-| where datetime_diff('second', RuleTime, SigninTime) between (0 .. (10 * 60))
+| where RuleTime between (SigninTime .. (SigninTime + pairWindow))
 | extend MinutesAfterSignin = round(datetime_diff('second', RuleTime, SigninTime) / 60.0, 1)
 // Pull out the most damning rule attributes for fast triage.
 // Parameters is a JSON array of {"Name","Value"} pairs. extract() returns an empty string when a
