@@ -1,10 +1,11 @@
 // Title: Scheduled task created or modified by a non-installer process
 // Severity: Medium
 // Status: Testing
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1053.005
 // Tables: DeviceProcessEvents
-// Author: nextlayersec
-// Updated: 2026-12-21
+// Author: Matthew Levorson
+// Updated: 2026-12-22
 // Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1053.005_scheduled-task-by-non-installer.md
 // Changed from source: The task action check now also reads -tr and the PowerShell -Execute parameter. Added
 //   DeviceId for use as a custom detection rule.
@@ -15,25 +16,13 @@
 //   one of the top three Windows persistence mechanisms; commodity
 //   loaders and most APTs all touch it.
 //
-//   Two-branch design:
-//     - schtasks.exe / at.exe with /create or /change (or the
-//       PowerShell New-ScheduledTask* equivalents) whose initiating
-//       process is NOT on the legitimate-installer allowlist.
-//     - Initiating process from a writable / user-controllable path
-//       (\AppData\, \Public\, \ProgramData\, \Temp\) is auto-high-
-//       severity regardless of allowlist.
-//
-//   Severity dial:
-//     High → initiating process from a world-writable path OR no
-//            signer info on the initiator OR task action invokes a
-//            known LOLBin (powershell, mshta, rundll32, regsvr32,
-//            wmic, msbuild).
-//     Med  → unknown-but-signed initiator outside the allowlist.
-//
-// Notes:
-//   Technique: T1053.005 - Scheduled Task/Job: Scheduled Task
-//   Data source(s): DeviceProcessEvents (Defender XDR / MDE),
-//                   SecurityEvent (Windows EVTX 4698/4702 fallback)
+//   A task is reported when its creator is not a known installer and at least one of these is true:
+//     - the creator runs from a user-writable folder (AppData, Public, ProgramData, Temp)
+//     - the task runs something from a user-writable folder
+//     - the task runs a scripting or system tool such as PowerShell, mshta or rundll32
+//     - the creator has no known signer
+//   Severity is High for the first three and Medium when the missing signer is the only sign.
+//   Installers are matched by file name, which an attacker can copy.
 
 let lookback = 1d;
 
@@ -78,18 +67,22 @@ DeviceProcessEvents
 | extend B_NotInstaller  = iff(not(InitName in~ (knownInstallers)), 1, 0)
 | extend B_WritableInit  = iff(InitPath has_any (worldWritable), 1, 0)
 | extend B_UnsignedInit  = iff(InitSigner == "" or InitSigner == "unknown" or InitSigner == "unsigned", 1, 0)
+// The task runs something from a user-writable folder, whoever created it.
+| extend B_WritableAction = iff(Cmd has_any (worldWritable), 1, 0)
 | extend B_LolbinSink    = iff(extract(@"(?:[/-]tr|-execute)\s+[""']*([^""'\s,]+)", 1, Cmd) has_any (lolbinSinks), 1, 0)
 //
 | where B_NotInstaller == 1
+// A signed program in a normal folder scheduling a normal program is routine.
+| where B_WritableInit + B_WritableAction + B_UnsignedInit + B_LolbinSink > 0
 //
-| extend RiskScore = (B_WritableInit * 3) + (B_UnsignedInit * 2) + (B_LolbinSink * 2) + B_NotInstaller
+| extend RiskScore = (B_WritableInit * 3) + (B_WritableAction * 3) + (B_UnsignedInit * 2) + (B_LolbinSink * 2) + B_NotInstaller
 | extend Severity  = case(
-    B_WritableInit == 1 or B_UnsignedInit == 1 or B_LolbinSink == 1, "High",
+    B_WritableInit == 1 or B_WritableAction == 1 or B_LolbinSink == 1, "High",
     "Medium")
 | project Timestamp, DeviceId, DeviceName, AccountName,
           InitiatingImage = InitiatingProcessFolderPath,
           InitiatingCmd   = InitiatingProcessCommandLine,
           ScheduledTaskCmd = ProcessCommandLine,
           Severity, RiskScore,
-          B_NotInstaller, B_WritableInit, B_UnsignedInit, B_LolbinSink, ReportId
+          B_WritableInit, B_WritableAction, B_UnsignedInit, B_LolbinSink, ReportId
 | sort by Timestamp desc

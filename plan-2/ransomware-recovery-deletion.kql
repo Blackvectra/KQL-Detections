@@ -1,6 +1,7 @@
-// Title: Ransomware Precursor: Shadow Copy, Backup or Recovery Deletion
+// Title: Shadow copy, backup or recovery deletion
 // Severity: High
 // Status: Draft
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1490
 // Tables: DeviceProcessEvents
 // Author: Matthew Levorson
@@ -26,7 +27,6 @@
 //   yet validated against a live tenant.
 //
 // Notes:
-//   MITRE ATT&CK: T1490 Inhibit System Recovery (Impact)
 //   Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
 //     table" error means this tenant was not assessed; it is not a clean result.
 //   Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was

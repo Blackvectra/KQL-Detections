@@ -1,0 +1,54 @@
+// Title: Beacon-like HTTPS to a rare destination
+// Severity: Medium
+// Status: Testing
+// Requires: Defender for Endpoint Plan 2.
+// MITRE ATT&CK: T1071.001
+// Tables: DeviceNetworkEvents
+// Author: Matthew Levorson
+// Updated: 2026-12-22
+// Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1071.001_beaconing-rare-https.md
+// Changed from source: Rewritten to measure how regular the connections are. The source counted connections per
+//   minute, which missed anything checking in less than once every two minutes.
+//
+// Description:
+//   A device connects to a rarely used HTTPS destination at regular intervals, as command-and-control tools do
+//   when they check in. Spread measures how much the time between connections varies: 0 is perfectly regular.
+//   Known benign activity: update checkers, monitoring agents and backup software. Check Processes and
+//   Destination, then extend trustedDomains.
+//   Coverage: beacons with heavy jitter, or hosted on a trusted domain, are missed.
+
+let lookback = 1d;
+let minConnections = 30;          // connections from one device to one destination
+let maxDevicesPerDestination = 3; // rarity across the fleet
+let minSpan = 2h;                 // shorter activity is usually a download or a single session
+let maxSpread = 0.4;              // 0 is perfectly regular; raise it to catch beacons with more jitter
+let trustedDomains = @"(?i)(^|\.)(microsoft\.com|windows\.com|windowsupdate\.com|office\.com|office365\.com|live\.com|azure\.com|azureedge\.net|trafficmanager\.net)$";
+let Connections = DeviceNetworkEvents
+    | where Timestamp > ago(lookback)
+    | where ActionType in ("ConnectionSuccess", "ConnectionAttempt")
+    | where RemotePort == 443 and isnotempty(RemoteIP) and not(ipv4_is_private(RemoteIP))
+    // RemoteUrl can be a bare host name or a full URL.
+    | extend RemoteHost = tolower(extract(@"^(?:[a-zA-Z]+://)?([^/:]+)", 1, RemoteUrl))
+    | where not(RemoteHost matches regex trustedDomains)
+    | extend Destination = iff(isempty(RemoteHost), RemoteIP, RemoteHost);
+let Rare = Connections
+    | summarize Devices = dcount(DeviceId) by Destination
+    | where Devices <= maxDevicesPerDestination;
+Connections
+| join kind=inner Rare on Destination
+| sort by DeviceId asc, Destination asc, Timestamp asc
+| extend Gap = iff(DeviceId == prev(DeviceId) and Destination == prev(Destination),
+                   datetime_diff('second', Timestamp, prev(Timestamp)), long(null))
+// Several connections in the same few seconds are one check-in.
+| where isnull(Gap) or Gap >= 5
+| summarize arg_max(Timestamp, ReportId, RemoteIP), Connections = count(), FirstSeen = min(Timestamp),
+            Devices = take_any(Devices), Processes = make_set(InitiatingProcessFileName, 5),
+            GapQuartiles = percentiles_array(Gap, 25, 50, 75)
+        by DeviceId, DeviceName, Destination
+| where Connections >= minConnections and Timestamp - FirstSeen >= minSpan
+| extend TypicalGapSeconds = tolong(GapQuartiles[1])
+| extend Spread = round((todouble(GapQuartiles[2]) - todouble(GapQuartiles[0])) / TypicalGapSeconds, 2)
+| where Spread <= maxSpread
+| project Timestamp, FirstSeen, DeviceName, Destination, RemoteIP, Connections, TypicalGapSeconds, Spread,
+          Devices, Processes, DeviceId, ReportId
+| sort by Spread asc

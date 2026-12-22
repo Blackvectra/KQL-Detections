@@ -1,9 +1,10 @@
 // Title: rundll32.exe with unusual command line
 // Severity: Medium
 // Status: Testing
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1218.011
 // Tables: DeviceProcessEvents
-// Author: nextlayersec
+// Author: Matthew Levorson
 // Updated: 2026-12-21
 // Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1218.011_rundll32-unusual-cmdline.md
 // Changed from source: UNC or HTTP, disguised extension and no-argument checks now match when the rundll32.exe
@@ -35,10 +36,6 @@
 //   High  → URL / protocol-handler bridge OR UNC/HTTP DLL.
 //   High  → DLL from world-writable path AND non-Microsoft parent.
 //   Med   → Disguised extension OR no-args launch with unusual parent.
-//
-// Notes:
-//   Technique: T1218.011 - System Binary Proxy Execution: Rundll32
-//   Data source(s): DeviceProcessEvents (Defender XDR / MDE)
 
 let lookback = 1d;
 

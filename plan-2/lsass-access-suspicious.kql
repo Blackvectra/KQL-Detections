@@ -1,28 +1,31 @@
 // Title: Suspicious LSASS process access
 // Severity: High
 // Status: Testing
+// Requires: Defender for Endpoint Plan 2.
 // MITRE ATT&CK: T1003.001
 // Tables: DeviceEvents
-// Author: nextlayersec
-// Updated: 2026-12-21
+// Author: Matthew Levorson
+// Updated: 2026-12-22
 // Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1003.001_lsass-access-suspicious.md
 // Changed from source: Replaced has_any on a number with a bitwise test for PROCESS_VM_READ or
 //   PROCESS_DUP_HANDLE. Added DeviceId for use as a custom detection rule.
 //
 // Description:
 //   Surfaces processes opening a handle to lsass.exe with credential-dump-capable
-//   access rights, excluding known good Microsoft signers and EDR agents. Catches
+//   access rights, excluding security agents and most Microsoft programs. Tools that attackers
+//   borrow, such as PowerShell, rundll32 and Task Manager, are always reported. Catches
 //   Mimikatz, ProcDump abuse, comsvcs.dll MiniDump, and direct syscall variants.
-//
-// Notes:
-//   Technique: T1003.001 - OS Credential Dumping: LSASS Memory
-//   Data source(s): DeviceEvents (ActionType == "OpenProcessApiCall"), DeviceProcessEvents
 
 let lookback = 1d;
 let credDumpBits = 0x50; // PROCESS_VM_READ (0x10) | PROCESS_DUP_HANDLE (0x40); covers 0x1010, 0x1410, 0x1438, 0x143A, 0x1FFFFF
 let knownGoodImages = dynamic([
     "MsMpEng.exe", "MsSense.exe", "SenseIR.exe", "SenseCncProxy.exe",
     "windefend.exe", "csrss.exe", "wininit.exe", "services.exe"
+]);
+// Microsoft programs that attackers use to read LSASS. Never excluded.
+let abusedTools = dynamic([
+    "powershell.exe", "pwsh.exe", "rundll32.exe", "taskmgr.exe", "cmd.exe", "wscript.exe", "cscript.exe",
+    "mshta.exe", "regsvr32.exe", "msbuild.exe", "installutil.exe", "createdump.exe"
 ]);
 DeviceEvents
 | where Timestamp > ago(lookback)
@@ -31,7 +34,8 @@ DeviceEvents
 | extend Rights = tolong(parse_json(AdditionalFields).DesiredAccess)
 | where binary_and(Rights, credDumpBits) != 0
 | where not(InitiatingProcessFileName in~ (knownGoodImages))
-| where InitiatingProcessVersionInfoCompanyName !contains "Microsoft"
+| where InitiatingProcessFileName in~ (abusedTools)
+     or InitiatingProcessVersionInfoCompanyName !contains "Microsoft"
 | project Timestamp, DeviceId, DeviceName, AccountName,
           InitiatingProcessFileName, InitiatingProcessCommandLine,
           InitiatingProcessVersionInfoCompanyName,

@@ -1,14 +1,13 @@
 // Title: Break-glass account sign-in attempt
 // Severity: High
 // Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID sign-in logs.
 // MITRE ATT&CK: T1078.004
 // Tables: SigninLogs
 // Author: Matthew Levorson
 // Created: 2026-12-22
 // Updated: 2026-12-22
 // Reference: https://learn.microsoft.com/entra/architecture/security-operations-privileged-accounts
-// Licensing: Needs Entra ID sign-in logs streamed to a Microsoft Sentinel workspace, which requires Entra ID
-//   P1 or P2.
 //
 // Description:
 //   Any sign-in attempt, successful or not, by an emergency access account. These accounts should be silent

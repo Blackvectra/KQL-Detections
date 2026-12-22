@@ -1,107 +1,135 @@
 # KQL Detections
 
-Microsoft Defender XDR and Sentinel detections by Matthew Levorson, plus one exposure query.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/website-nextlayersec.io-black.svg)](https://nextlayersec.io)
 
-This repository holds only the detections in use or planned for use, and is the source for detections.ai.
+KQL detections for Microsoft Sentinel and Microsoft Defender XDR, built for small and mid-sized organizations on
+Microsoft 365 Business Premium. They focus on account takeover, mailbox abuse, risky admin changes and ransomware.
 
-> **Status:** these are drafts or in testing. Only *CVE Exposure and Fix List* is recorded as tested on a live tenant
-> (2026-12-14). Review and test everything else before you rely on it.
+Every query is a single `.kql` file. The comments at the top explain what it finds, which license and tables it needs,
+and, for most, what normal activity can trigger it and how to respond.
 
-## Contents
+> [!IMPORTANT]
+> Only the CVE query has been run on a live tenant (2026-12-14). The detections have only
+> been run in a test emulator, most of them against sample data. Run each one by hand and review its results before you turn it into an alert.
 
-### Detections
+**Contents:** [Which folder to use](#which-folder-to-use) · [Detections](#detections) · [Getting started](#getting-started) ·
+[Reading the results](#reading-the-results) · [Contributing](#contributing)
 
-Status: **Untested**, **Draft** and **Testing** all mean not yet validated on a live tenant.
+## Which folder to use
 
-#### Identity (Entra ID)
+| Folder | Queries | What the tenant needs |
+|---|---|---|
+| [`business-premium/`](business-premium) | 12 | Microsoft 365 Business Premium. The detections also need a Microsoft Sentinel workspace; the CVE query does not. |
+| [`plan-2/`](plan-2) | 16 | Defender for Endpoint Plan 2, Defender for Office 365 Plan 2 or Entra ID P2, depending on the query. |
 
-All need a Microsoft Sentinel workspace. The break-glass query finds nothing until you set `breakGlassAccounts`.
+Business Premium does not include Plan 2 of these products. Sentinel is billed separately through Azure. Exchange, SharePoint and
+Teams activity is free to ingest; Entra ID sign-in and audit logs are charged by volume.
 
-| Query | Severity | Status | ATT&CK | Tables |
-|---|---|---|---|---|
-| [Break-glass account sign-in attempt](detections/entra-break-glass-signin.kql) | High | Untested | T1078.004 | `SigninLogs` |
-| [Entra ID device code sign-in](detections/entra-device-code-signin.kql) | High | Untested | T1528, T1078.004 | `SigninLogs` |
-| [Entra ID password spray](detections/entra-password-spray.kql) | High | Testing | T1110.003 | `SigninLogs` |
-| [Entra ID repeated MFA failures (prompt bombing)](detections/entra-mfa-prompt-bombing.kql) | Medium | Untested | T1621 | `SigninLogs` |
-| [Entra ID application consent or permission granted](detections/entra-app-consent-granted.kql) | Medium | Untested | T1528, T1098.003 | `AuditLogs` |
-| [Entra ID credential added to an application](detections/entra-app-credential-added.kql) | High | Untested | T1098.001 | `AuditLogs` |
-| [Entra ID admin role assigned](detections/entra-admin-role-assigned.kql) | High | Untested | T1098.003 | `AuditLogs` |
-| [Entra ID Conditional Access policy changed or deleted](detections/entra-conditional-access-weakened.kql) | High | Untested | T1556.009 | `AuditLogs` |
+## Detections
 
-#### Email and mailbox
+### Business Premium
 
-The two mailbox rules need a Microsoft Sentinel workspace.
+#### Mailbox
 
-| Query | Severity | Status | ATT&CK | Tables |
-|---|---|---|---|---|
-| [Delivered inbound phish — attachment + link to credential harvester on abused free hosting](detections/attachment-link-credential-harvester.kql) | Medium | Testing | T1566.001, T1204.002, T1656 | `EmailAttachmentInfo`, `EmailEvents`, `EmailUrlInfo` |
-| [Entra ID risky sign-in followed by mailbox-rule creation](detections/risky-signin-mailbox-rule.kql) | High | Testing | T1078.004, T1564.008, T1098.005 | `OfficeActivity`, `SigninLogs` |
-| [Mailbox forwarding set or mailbox access granted](detections/mailbox-forwarding-or-access-granted.kql) | High | Untested | T1114.003, T1098.002 | `OfficeActivity` |
+| Detection | Severity | ATT&CK |
+|---|---|---|
+| [Suspicious inbox rule created or changed](business-premium/mailbox-suspicious-inbox-rule.kql) | Medium | [T1564.008](https://attack.mitre.org/techniques/T1564/008/), [T1114.003](https://attack.mitre.org/techniques/T1114/003/) |
+| [Mailbox forwarding set or mailbox access granted](business-premium/mailbox-forwarding-or-access-granted.kql) | High | [T1114.003](https://attack.mitre.org/techniques/T1114/003/), [T1098.002](https://attack.mitre.org/techniques/T1098/002/) |
+
+#### Entra ID changes
+
+| Detection | Severity | ATT&CK |
+|---|---|---|
+| [New MFA method registered](business-premium/entra-mfa-method-registered.kql) | Medium | [T1098.005](https://attack.mitre.org/techniques/T1098/005/), [T1556.006](https://attack.mitre.org/techniques/T1556/006/) |
+| [Entra ID application consent or permission granted](business-premium/entra-app-consent-granted.kql) | Medium | [T1528](https://attack.mitre.org/techniques/T1528/), [T1098.003](https://attack.mitre.org/techniques/T1098/003/) |
+| [Entra ID credential added to an application](business-premium/entra-app-credential-added.kql) | High | [T1098.001](https://attack.mitre.org/techniques/T1098/001/) |
+| [Entra ID admin role assigned](business-premium/entra-admin-role-assigned.kql) | High | [T1098.003](https://attack.mitre.org/techniques/T1098/003/) |
+| [Entra ID Conditional Access policy changed or deleted](business-premium/entra-conditional-access-weakened.kql) | High | [T1556.009](https://attack.mitre.org/techniques/T1556/009/) |
+
+#### Entra ID sign-ins
+
+| Detection | Severity | ATT&CK |
+|---|---|---|
+| [Break-glass account sign-in attempt](business-premium/entra-break-glass-signin.kql) | High | [T1078.004](https://attack.mitre.org/techniques/T1078/004/) |
+| [Entra ID device code sign-in](business-premium/entra-device-code-signin.kql) | High | [T1528](https://attack.mitre.org/techniques/T1528/), [T1078.004](https://attack.mitre.org/techniques/T1078/004/) |
+| [Entra ID password spray](business-premium/entra-password-spray.kql) | High | [T1110.003](https://attack.mitre.org/techniques/T1110/003/) |
+| [Entra ID repeated MFA failures (prompt bombing)](business-premium/entra-mfa-prompt-bombing.kql) | Medium | [T1621](https://attack.mitre.org/techniques/T1621/) |
+
+#### Exposure
+
+[Vulnerability Management: CVE Exposure and Fix List](business-premium/cve-exposure-and-fix-list.kql) lists devices exposed to the CVEs you name, or everything above a CVSS score.
+Run it by hand; it cannot be an alert rule.
+
+### Plan 2
 
 #### Ransomware
 
-| Query | Severity | Status | ATT&CK | Tables |
-|---|---|---|---|---|
-| [Ransomware Impact: Mass File Encryption or Ransom Note Drop](detections/ransomware-mass-encryption-or-note.kql) | Critical | Draft | T1486 | `DeviceFileEvents` |
-| [Ransomware Precursor: Shadow Copy, Backup or Recovery Deletion](detections/ransomware-recovery-deletion.kql) | High | Draft | T1490 | `DeviceProcessEvents` |
-| [Ransomware Precursor: Defender Disabled or Event Logs Cleared](detections/ransomware-defense-impairment.kql) | High | Draft | T1685, T1685.001, T1685.005, T1688 | `DeviceProcessEvents` |
-| [Ransomware Precursor: LSASS, SAM or NTDS Credential Dumping](detections/ransomware-credential-dumping.kql) | High | Draft | T1003.001, T1003.002, T1003.003 | `DeviceProcessEvents` |
-| [Ransomware Precursor: First-Seen Remote Access Tool](detections/ransomware-first-seen-remote-access-tool.kql) | Medium | Draft | T1219.002 | `DeviceProcessEvents` |
-| [Ransomware Precursor: Data Exfiltration Tool Execution](detections/ransomware-exfiltration-tool.kql) | Medium | Draft | T1567.002, T1048 | `DeviceProcessEvents` |
+| Detection | Severity | ATT&CK |
+|---|---|---|
+| [Mass file encryption or ransom note drop](plan-2/ransomware-mass-encryption-or-note.kql) | Critical | [T1486](https://attack.mitre.org/techniques/T1486/) |
+| [Shadow copy, backup or recovery deletion](plan-2/ransomware-recovery-deletion.kql) | High | [T1490](https://attack.mitre.org/techniques/T1490/) |
+| [Defender disabled or event logs cleared](plan-2/ransomware-defense-impairment.kql) | High | [T1685](https://attack.mitre.org/techniques/T1685/), [T1685.001](https://attack.mitre.org/techniques/T1685/001/), [T1685.005](https://attack.mitre.org/techniques/T1685/005/), [T1688](https://attack.mitre.org/techniques/T1688/) |
+| [LSASS, SAM or NTDS credential dumping](plan-2/ransomware-credential-dumping.kql) | High | [T1003.001](https://attack.mitre.org/techniques/T1003/001/), [T1003.002](https://attack.mitre.org/techniques/T1003/002/), [T1003.003](https://attack.mitre.org/techniques/T1003/003/) |
+| [First-seen remote access tool](plan-2/ransomware-first-seen-remote-access-tool.kql) | Medium | [T1219.002](https://attack.mitre.org/techniques/T1219/002/) |
+| [Data exfiltration tool execution](plan-2/ransomware-exfiltration-tool.kql) | Medium | [T1567.002](https://attack.mitre.org/techniques/T1567/002/), [T1048](https://attack.mitre.org/techniques/T1048/) |
 
 #### Endpoint and network
 
-| Query | Severity | Status | ATT&CK | Tables |
-|---|---|---|---|---|
-| [Suspicious LSASS process access](detections/lsass-access-suspicious.kql) | High | Testing | T1003.001 | `DeviceEvents` |
-| [PowerShell encoded command execution](detections/powershell-encoded-command.kql) | Medium | Testing | T1059.001 | `DeviceProcessEvents` |
-| [rundll32.exe with unusual command line](detections/rundll32-unusual-cmdline.kql) | Medium | Testing | T1218.011 | `DeviceProcessEvents` |
-| [Scheduled task created or modified by a non-installer process](detections/scheduled-task-by-non-installer.kql) | Medium | Testing | T1053.005 | `DeviceProcessEvents` |
-| [New Run / RunOnce key written by non-installer process](detections/runkey-persistence.kql) | Medium | Testing | T1547.001 | `DeviceRegistryEvents` |
-| [RDP from unusual source](detections/rdp-unusual-source.kql) | Medium | Testing | T1021.001 | `DeviceLogonEvents` |
-| [Beacon-like outbound HTTPS to rare destination](detections/beaconing-rare-https.kql) | Medium | Testing | T1071.001 | `DeviceNetworkEvents` |
-| [AI Abuse: LLM API Access from a Script or Unusual Process](detections/llm-api-access-unusual-process.kql) | Medium | Draft | T1102, T1071.001, T1059 | `DeviceNetworkEvents` |
-
-Some came from nextlayersec-guides. Those link to their full notes under `Source`, and list any fixes under
-`Changed from source`.
-
-### Exposure query
-
-This reads Defender Vulnerability Management tables, which have no `Timestamp` or `ReportId`, so it
-cannot run as a custom detection rule.
-
-| Query | Severity | Use |
+| Detection | Severity | ATT&CK |
 |---|---|---|
-| [Vulnerability Management: CVE Exposure and Fix List](exposure/cve-exposure-and-fix-list.kql) | Medium | Devices exposed to chosen CVEs, or a sweep above a CVSS floor |
+| [Suspicious LSASS process access](plan-2/lsass-access-suspicious.kql) | High | [T1003.001](https://attack.mitre.org/techniques/T1003/001/) |
+| [PowerShell encoded command execution](plan-2/powershell-encoded-command.kql) | Medium | [T1059.001](https://attack.mitre.org/techniques/T1059/001/) |
+| [rundll32.exe with unusual command line](plan-2/rundll32-unusual-cmdline.kql) | Medium | [T1218.011](https://attack.mitre.org/techniques/T1218/011/) |
+| [Scheduled task created or modified by a non-installer process](plan-2/scheduled-task-by-non-installer.kql) | Medium | [T1053.005](https://attack.mitre.org/techniques/T1053/005/) |
+| [Run or RunOnce key written by a non-installer process](plan-2/runkey-persistence.kql) | Medium | [T1547.001](https://attack.mitre.org/techniques/T1547/001/) |
+| [RDP from an unusual source](plan-2/rdp-unusual-source.kql) | Medium | [T1021.001](https://attack.mitre.org/techniques/T1021/001/) |
+| [Beacon-like HTTPS to a rare destination](plan-2/beaconing-rare-https.kql) | Medium | [T1071.001](https://attack.mitre.org/techniques/T1071/001/) |
+| [LLM API access from a script or unusual process](plan-2/llm-api-access-unusual-process.kql) | Medium | [T1102](https://attack.mitre.org/techniques/T1102/), [T1071.001](https://attack.mitre.org/techniques/T1071/001/), [T1059](https://attack.mitre.org/techniques/T1059/) |
 
-## Layout
+#### Email and identity
 
-Each query is one `.kql` file, ready to paste into advanced hunting. The comments at the top hold its title, severity,
-status, ATT&CK IDs, tables, author, dates and description, with deployment, tuning and response notes. `Source` links to the
-original file in another repository. There are no separate metadata files.
+| Detection | Severity | ATT&CK |
+|---|---|---|
+| [Delivered phish with an attachment and a credential harvester link](plan-2/attachment-link-credential-harvester.kql) | Medium | [T1566.001](https://attack.mitre.org/techniques/T1566/001/), [T1204.002](https://attack.mitre.org/techniques/T1204/002/), [T1656](https://attack.mitre.org/techniques/T1656/) |
+| [Risky sign-in followed by an inbox rule change](plan-2/risky-signin-mailbox-rule.kql) | High | [T1078.004](https://attack.mitre.org/techniques/T1078/004/), [T1564.008](https://attack.mitre.org/techniques/T1564/008/), [T1098.005](https://attack.mitre.org/techniques/T1098/005/) |
 
-## Using a query
+## Getting started
 
-1. In the Defender portal, open **Hunting > Advanced hunting** and confirm the tables the query needs are listed in the schema.
-   Queries using `SigninLogs`, `AuditLogs` or `OfficeActivity` need a Microsoft Sentinel workspace.
-2. Read the comments at the top of the query and set the values below them, such as `TargetCves`, `sanctioned`,
-   `allowedProcesses` or `breakGlassAccounts`. In the RDP query, replace the example `adminSubnets` or it will ignore those ranges.
-3. Run it and review the results for known benign activity.
-4. For files in `detections/`, create a custom detection rule once the noise is acceptable.
+1. **Connect the data.** For the Business Premium detections, connect Microsoft 365 (Exchange) and Microsoft Entra ID to a
+   Sentinel workspace.
+2. **Open the query** in Sentinel **Logs**, or in **Advanced hunting** in the Defender portal.
+3. **Set the values at the top.** The ones that matter most:
+
+   | Query | Value | If you skip it |
+   |---|---|---|
+   | [Break-glass account sign-in attempt](business-premium/entra-break-glass-signin.kql) | `breakGlassAccounts` | It finds nothing |
+   | [RDP from an unusual source](plan-2/rdp-unusual-source.kql) | `adminSubnets`, `jumpHosts` | Unexpected internal sources are not reported |
+   | [First-seen remote access tool](plan-2/ransomware-first-seen-remote-access-tool.kql) | `sanctioned` | Your own support tools are reported |
+   | [Entra ID password spray](business-premium/entra-password-spray.kql) | `distinctUserThreshold` | Tenants with fewer than 10 users are never reported |
+
+4. **Run it over recent data** and work through the results until you know what normal looks like.
+5. **Create the rule:** an analytics rule in Sentinel, or a custom detection rule in Defender. Match `lookback` to how
+   often it runs.
 
 ## Reading the results
 
-- **"Failed to resolve table" means not assessed, not clean.** The tenant lacks the license or product.
-- **Zero rows is not proof of absence.** Only devices onboarded to Defender are covered.
-- License notes in each file reflect the author's understanding when it was written. The schema
-  pane in advanced hunting shows what a given tenant actually has.
+- **"Failed to resolve table" means not assessed, not clean.** The tenant lacks the license, product or data connector.
+- **No results does not prove nothing happened.** A query sees only connected logs and onboarded devices.
 
-## Contributing rules
+## Contributing
 
-Keep this repository free of client data: no tenant IDs, client names, hostnames, user accounts or
-client-specific allowlists. Do not commit indicators taken from a client case. Keep tuned values in the client's own tenant.
+Corrections and tuning suggestions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and report security problems
+through [SECURITY.md](SECURITY.md).
 
-## Credits
+## Author
 
-- *Shadow copy, backup or recovery deletion* is adapted from the detections.ai Community rule
-  "Ransomware Recovery Inhibition via Built-in Utilities".
+Matthew Levorson, [NextLayerSec](https://nextlayersec.io). Longer write-ups are in
+[nextlayersec-guides](https://github.com/Blackvectra/nextlayersec-guides).
+
+The backup and recovery deletion query is adapted from the detections.ai community rule "Ransomware Recovery Inhibition via
+Built-in Utilities".
+
+## License
+
+[MIT](LICENSE). Provided as is, without warranty.
