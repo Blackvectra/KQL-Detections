@@ -15,7 +15,7 @@ references:
 licensing: |-
   Needs the Microsoft 365 connector (Exchange) in a Microsoft Sentinel workspace, and mailbox and unified auditing turned on.
 description: |-
-  Forwarding was set on a mailbox, or an account was given Full Access or Send As. Attackers use both to keep reading or sending mail after a password reset. This complements the inbox rule queries, which do not see mailbox-level forwarding.
+  Forwarding was set on a mailbox, or an account was given Full Access or Send As. Attackers use both to keep reading or sending mail after a password reset. Inbox rules are a separate mechanism and are not covered here.
   ExternalForward is true when the forwarding address is outside orgDomains. It is false for every row until orgDomains is filled in; check ForwardTo yourself until then.
   Known benign activity: administrators setting up shared mailboxes, leavers and delegates. Match to a ticket.
   Response: remove the forwarding or permission, then check inbox rules and sign-ins for the same mailbox.
