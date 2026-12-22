@@ -1,6 +1,36 @@
-// Entra ID device code sign-in.
-// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
-// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+// Title: Entra ID device code sign-in
+// Severity: High
+// Status: Untested
+// MITRE ATT&CK: T1528, T1078.004
+// Tables: SigninLogs
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/entra/identity/conditional-access/concept-authentication-flows
+// Licensing: Needs Entra ID sign-in logs streamed to a Microsoft Sentinel workspace, which requires Entra ID
+//   P1 or P2.
+//
+// Description:
+//   A user completed a sign-in with the device code flow. In device code phishing the attacker starts the
+//   sign-in, and the victim enters the code on the real Microsoft page, so MFA is satisfied and the attacker
+//   receives the tokens.
+//   IPAddress is normally the attacker's, not the victim's. AuthBroker marks sign-ins to the Microsoft
+//   Authentication Broker, which can be used to register a device and obtain longer-lived access. Treat those
+//   first.
+//   Known benign activity: Teams Rooms and other shared devices, Azure CLI and similar tools. Add those
+//   accounts to approvedUsers and known egress addresses to approvedIPs. If nobody needs the flow, block it
+//   with Conditional Access instead.
+//   Response: revoke sessions, reset the password, and check for newly registered devices and authentication
+//   methods.
+//   Coverage: only the sign-in that used the device code. Later token refreshes are in
+//   AADNonInteractiveUserSignInLogs with OriginalTransferMethod set.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
 let lookback = 1d; // match to how often the rule runs
 let approvedUsers = dynamic([]); // lower case UPNs, e.g. dynamic(["meetingroom1@example.com"])
 let approvedIPs = dynamic([]);   // known egress IPs

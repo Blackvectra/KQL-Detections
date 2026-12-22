@@ -1,6 +1,33 @@
-// Entra ID application consent or permission granted.
-// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
-// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+// Title: Entra ID application consent or permission granted
+// Severity: Medium
+// Status: Untested
+// MITRE ATT&CK: T1528, T1098.003
+// Tables: AuditLogs
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/security/zero-trust/security-operations-playbook-compromised-malicious-app
+// Reference: https://learn.microsoft.com/entra/architecture/security-operations-applications
+// Licensing: Needs Entra ID audit logs streamed to a Microsoft Sentinel workspace.
+//
+// Description:
+//   An application was granted access to tenant data, by user consent, admin consent, a delegated permission
+//   grant or an app role assignment. Illicit consent gives an attacker mail and file access that survives a
+//   password reset and MFA change.
+//   One consent writes several audit records, so records sharing a CorrelationId are returned as one row.
+//   HighRiskPermissions lists the mail, file, directory and role permissions found. Severity is High when
+//   there is at least one.
+//   Known benign activity: administrators onboarding a SaaS product. Confirm the publisher, who approved it
+//   and the permissions requested.
+//   Response: disable the enterprise application's sign-in, revoke its grants, and review what it accessed.
+//   Coverage: only the permissions named in highRisk are rated High. Review Medium rows too.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
 let lookback = 1d; // match to how often the rule runs
 // Permissions that expose mail, files or the directory. Extend to suit.
 let highRisk = @"\b((?:Mail\.(?:ReadWrite|Read|Send)|MailboxSettings\.ReadWrite|EWS\.AccessAsUser\.All|full_access_as_(?:app|user)|Files\.(?:ReadWrite|Read)\.All|Sites\.(?:FullControl|ReadWrite|Read|Manage)\.All|Directory\.(?:ReadWrite\.All|AccessAsUser\.All)|RoleManagement\.ReadWrite\.Directory|AppRoleAssignment\.ReadWrite\.All|Application\.ReadWrite\.All|User\.ReadWrite\.All|Group\.ReadWrite\.All))\b";

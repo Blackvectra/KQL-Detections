@@ -1,13 +1,41 @@
-// Ransomware Impact: Mass File Encryption or Ransom Note Drop
-// MITRE ATT&CK: T1486 Data Encrypted for Impact (Impact)
-// Data source: DeviceFileEvents (Microsoft Defender for Endpoint Plan 2)
-// Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
-//   table" error means this tenant was not assessed; it is not a clean result.
-// Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was
-//   recorded, not that the environment is safe.
-// Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours or more often.
-// Response: a hit means encryption may be in progress. Isolate the device first, then investigate.
-// Tuning: thresholds are starting points; raise them only if a verified sync or build tool trips them.
+// Title: Ransomware Impact: Mass File Encryption or Ransom Note Drop
+// Severity: Critical
+// Status: Draft
+// MITRE ATT&CK: T1486
+// Tables: DeviceFileEvents
+// Author: Matthew Levorson
+// Created: 2026-12-12
+// Updated: 2026-12-12
+//
+// Description:
+//   Detects active encryption: a single process renaming 100 or more files from at least three different
+//   extensions to a new extension within five minutes (download, editor and installer temporary extensions
+//   excluded), or the same note-like file (README, DECRYPT, HOW_TO_RESTORE and similar) written to 10 or more
+//   folders within five minutes outside development and package paths.
+//
+//   Data source: DeviceFileEvents (Microsoft Defender for Endpoint Plan 2). The table is not available on
+//   Defender for Endpoint Plan 1 or Defender for Business tenants; "Failed to resolve table" there means not
+//   assessed, not clean. Devices protected by a non-Microsoft EDR are not covered.
+//
+//   Deployment: custom detection rule ready (returns Timestamp, DeviceId, ReportId from the latest event in
+//   each window); recommended frequency every 24 hours, or hourly where the license allows. Thresholds are
+//   starting points; tune `allowedProcesses` only after verifying path and signer.
+//
+//   Response: a hit means encryption may be in progress. Isolate the device immediately, then investigate. On
+//   a file server, encryption over SMB from another host appears as the System process; never allowlist
+//   System. Thresholds and note pattern tuned by Matthew Levorson 2026-12-12. Not yet validated against a live
+//   tenant.
+//
+// Notes:
+//   MITRE ATT&CK: T1486 Data Encrypted for Impact (Impact)
+//   Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
+//     table" error means this tenant was not assessed; it is not a clean result.
+//   Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was
+//     recorded, not that the environment is safe.
+//   Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours or more often.
+//   Response: a hit means encryption may be in progress. Isolate the device first, then investigate.
+//   Tuning: thresholds are starting points; raise them only if a verified sync or build tool trips them.
+
 let lookback = 1d;
 let window = 5m;
 let renameThreshold = 100;    // files renamed by one process in one window

@@ -1,6 +1,32 @@
-// Mailbox forwarding set or mailbox access granted.
-// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
-// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+// Title: Mailbox forwarding set or mailbox access granted
+// Severity: High
+// Status: Untested
+// MITRE ATT&CK: T1114.003, T1098.002
+// Tables: OfficeActivity
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/purview/audit-troubleshooting-scenarios#determine-who-set-up-email-forwarding-for-a-mailbox
+// Licensing: Needs the Microsoft 365 connector (Exchange) in a Microsoft Sentinel workspace, and mailbox and
+//   unified auditing turned on.
+//
+// Description:
+//   Forwarding was set on a mailbox, or an account was given Full Access or Send As. Attackers use both to
+//   keep reading or sending mail after a password reset. Inbox rules are a separate mechanism and are not
+//   covered here.
+//   ExternalForward is true when the forwarding address is outside orgDomains. It is false for every row until
+//   orgDomains is filled in; check ForwardTo yourself until then.
+//   Known benign activity: administrators setting up shared mailboxes, leavers and delegates. Match to a ticket.
+//   Response: remove the forwarding or permission, then check inbox rules and sign-ins for the same mailbox.
+//   Coverage: folder-level sharing (Add-MailboxFolderPermission) is left out because users share calendars
+//   constantly.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
 let lookback = 1d; // match to how often the rule runs
 let orgDomains = dynamic([]); // your accepted domains, lower case, e.g. dynamic(["example.com"])
 let systemAccounts = @"(?i)^NT AUTHORITY\\SYSTEM";

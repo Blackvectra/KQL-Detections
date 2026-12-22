@@ -1,13 +1,22 @@
 // Title: PowerShell encoded command execution
-// Technique: T1059.001 - Command and Scripting Interpreter: PowerShell
-// Data source(s): DeviceProcessEvents (Defender XDR)
+// Severity: Medium
+// Status: Testing
+// MITRE ATT&CK: T1059.001
+// Tables: DeviceProcessEvents
 // Author: nextlayersec
-// Last updated: 2026-12-21
+// Updated: 2026-12-21
+// Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1059.001_powershell-encoded-command.md
+// Changed from source: Now matches every short form of -EncodedCommand, including -e. Added DeviceId for use
+//   as a custom detection rule.
 //
 // Description:
 //   Surfaces powershell.exe invocations that pass base64-encoded payloads
 //   via -EncodedCommand or inline FromBase64String. Common in living-off-the-land
 //   tradecraft, loaders, and post-exploitation frameworks.
+//
+// Notes:
+//   Technique: T1059.001 - Command and Scripting Interpreter: PowerShell
+//   Data source(s): DeviceProcessEvents (Defender XDR)
 
 let lookback = 1d;
 let knownAdminHosts = dynamic([]); // add jump boxes / build agents here

@@ -1,15 +1,45 @@
-// Ransomware Precursor: First-Seen Remote Access Tool
-// MITRE ATT&CK: T1219.002 Remote Access Tools: Remote Desktop Software (Command and Control)
-// Data source: DeviceProcessEvents (Microsoft Defender for Endpoint Plan 2)
-// Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
-//   table" error means this tenant was not assessed; it is not a clean result.
-// Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was
-//   recorded, not that the environment is safe.
-// Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours.
-// Configuration: `sanctioned` holds Tool labels from the case() list below that the organization runs
-//   on purpose (e.g. "ScreenConnect"). Labels, not process names. Empty = report every tool.
-// Reconciliation: a result with no corresponding Defender incident or service ticket indicates a
-//   notification gap.
+// Title: Ransomware Precursor: First-Seen Remote Access Tool
+// Severity: Medium
+// Status: Draft
+// MITRE ATT&CK: T1219.002
+// Tables: DeviceProcessEvents
+// Author: Matthew Levorson
+// Created: 2026-12-12
+// Updated: 2026-12-12
+//
+// Description:
+//   Detects a remote access or tunneling tool (AnyDesk, TeamViewer, ScreenConnect, Atera, Splashtop,
+//   NetSupport, RustDesk, MeshCentral, ngrok, Cloudflare Tunnel, Tailscale and others) running on a device for
+//   the first time in 30 days. Ransomware operators commonly install legitimate remote tools for persistent
+//   hands-on access. Matching uses file, original file, company and product name, so renamed binaries are
+//   still identified.
+//
+//   Before use: add the tool labels the organization runs on purpose to the `sanctioned` list (for example
+//   "ScreenConnect"), so only unexpected tools are reported.
+//
+//   Data source: DeviceProcessEvents (Microsoft Defender for Endpoint Plan 2). The table is not available on
+//   Defender for Endpoint Plan 1 or Defender for Business tenants; "Failed to resolve table" there means not
+//   assessed, not clean.
+//
+//   Deployment: custom detection rule ready (returns Timestamp, DeviceId, ReportId from the most recent
+//   execution); recommended frequency every 24 hours.
+//
+//   Response: confirm with the device owner and service desk whether the tool was requested. Unapproved remote
+//   access software should be removed and the installing account reviewed. Not yet validated against a live
+//   tenant.
+//
+// Notes:
+//   MITRE ATT&CK: T1219.002 Remote Access Tools: Remote Desktop Software (Command and Control)
+//   Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
+//     table" error means this tenant was not assessed; it is not a clean result.
+//   Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was
+//     recorded, not that the environment is safe.
+//   Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours.
+//   Configuration: `sanctioned` holds Tool labels from the case() list below that the organization runs
+//     on purpose (e.g. "ScreenConnect"). Labels, not process names. Empty = report every tool.
+//   Reconciliation: a result with no corresponding Defender incident or service ticket indicates a
+//     notification gap.
+
 let lookback = 1d;
 let baseline = 30d; // maximum advanced hunting retention
 let sanctioned = dynamic([]); // e.g. dynamic(["ScreenConnect"])

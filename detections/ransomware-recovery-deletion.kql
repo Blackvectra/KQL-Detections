@@ -1,15 +1,42 @@
-// Ransomware Precursor: Shadow Copy, Backup or Recovery Deletion
-// MITRE ATT&CK: T1490 Inhibit System Recovery (Impact)
-// Data source: DeviceProcessEvents (Microsoft Defender for Endpoint Plan 2)
-// Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
-//   table" error means this tenant was not assessed; it is not a clean result.
-// Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was
-//   recorded, not that the environment is safe.
-// Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours.
-// Known benign activity: Azure Backup (MARS) agent pruning with "wbadmin -version" (excluded below);
-//   administrators resizing shadow storage. Review the parent process and account before escalating.
-// Reconciliation: a result with no corresponding Defender incident or service ticket indicates a
-//   notification gap.
+// Title: Ransomware Precursor: Shadow Copy, Backup or Recovery Deletion
+// Severity: High
+// Status: Draft
+// MITRE ATT&CK: T1490
+// Tables: DeviceProcessEvents
+// Author: Matthew Levorson
+// Created: 2026-12-12
+// Updated: 2026-12-12
+//
+// Description:
+//   Detects removal of local recovery options ahead of encryption: Volume Shadow Copy deletion or resizing
+//   (vssadmin, wmic, WMI from PowerShell including encoded commands), Windows Server Backup catalog deletion
+//   (wbadmin), Windows Recovery Environment disablement (bcdedit, reagentc) and USN journal deletion (fsutil).
+//
+//   Data source: DeviceProcessEvents (Microsoft Defender for Endpoint Plan 2). The table is not available on
+//   Defender for Endpoint Plan 1 or Defender for Business tenants; "Failed to resolve table" there means not
+//   assessed, not clean. Devices protected by a non-Microsoft EDR are not covered.
+//
+//   Deployment: custom detection rule ready (returns Timestamp, DeviceId, ReportId); recommended frequency
+//   every 24 hours. Also usable as an ad-hoc hunt.
+//
+//   Response: treat any unexplained hit as a likely pre-encryption step. Confirm the initiating process and
+//   account, then isolate the device if the activity is not an approved backup task.
+//
+//   Adapted from the detections.ai Community rule "Ransomware Recovery Inhibition via Built-in Utilities". Not
+//   yet validated against a live tenant.
+//
+// Notes:
+//   MITRE ATT&CK: T1490 Inhibit System Recovery (Impact)
+//   Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
+//     table" error means this tenant was not assessed; it is not a clean result.
+//   Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was
+//     recorded, not that the environment is safe.
+//   Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours.
+//   Known benign activity: Azure Backup (MARS) agent pruning with "wbadmin -version" (excluded below);
+//     administrators resizing shadow storage. Review the parent process and account before escalating.
+//   Reconciliation: a result with no corresponding Defender incident or service ticket indicates a
+//     notification gap.
+
 let lookback = 1d; // use 30d once for an initial baseline
 DeviceProcessEvents
 | where Timestamp > ago(lookback)

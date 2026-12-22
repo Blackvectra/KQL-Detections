@@ -39,7 +39,7 @@ query finds nothing until you set `breakGlassAccounts`.
 
 #### From nextlayersec-guides
 
-Full notes on logic, false positives, tuning and response are linked from `source` in each `.yml`.
+Full notes on logic, false positives, tuning and response are linked from `Source` in each query.
 
 | Query | Severity | ATT&CK | Tables |
 |---|---|---|---|
@@ -56,7 +56,7 @@ Full notes on logic, false positives, tuning and response are linked from `sourc
 | [Delivered inbound phish — attachment + link to credential harvester on abused free hosting](detections/attachment-link-credential-harvester.kql) | Medium | T1566.001, T1204.002, T1656 | `EmailAttachmentInfo`, `EmailEvents`, `EmailUrlInfo` |
 
 Most of these differ from the original to fix errors or to return the columns a custom detection rule needs: see
-`changed_from_source` in each `.yml`.
+`Changed from source` in each query.
 
 ### Exposure query
 
@@ -69,18 +69,15 @@ cannot run as a custom detection rule.
 
 ## Layout
 
-Each query is a pair of files with the same name:
-
-- `.kql`: the query, ready to paste into advanced hunting.
-- `.yml`: title, severity, ATT&CK IDs, tables, author, version, and the full description with deployment,
-  tuning and response notes. `id` and `version` refer to a source draft on detections.ai; `source` links to the
-  original file in another repository.
+Each query is one `.kql` file, ready to paste into advanced hunting. The comments at the top hold its title, severity,
+status, ATT&CK IDs, tables, author, dates and description, with deployment, tuning and response notes. `Source` links to the
+original file in another repository. There are no separate metadata files.
 
 ## Using a query
 
 1. In the Defender portal, open **Hunting > Advanced hunting** and confirm the tables the query needs are listed in the schema.
    Queries using `SigninLogs`, `AuditLogs` or `OfficeActivity` need a Microsoft Sentinel workspace.
-2. Read the query's `.yml` and set the values at the top of the `.kql`, such as `TargetCves`, `sanctioned`,
+2. Read the comments at the top of the query and set the values below them, such as `TargetCves`, `sanctioned`,
    `allowedProcesses` or `breakGlassAccounts`. In the RDP query, replace the example `adminSubnets` or it will ignore those ranges.
 3. Run it and review the results for known benign activity.
 4. For files in `detections/`, create a custom detection rule once the noise is acceptable.

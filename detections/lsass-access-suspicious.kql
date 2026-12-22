@@ -1,13 +1,22 @@
 // Title: Suspicious LSASS process access
-// Technique: T1003.001 - OS Credential Dumping: LSASS Memory
-// Data source(s): DeviceEvents (ActionType == "OpenProcessApiCall"), DeviceProcessEvents
+// Severity: High
+// Status: Testing
+// MITRE ATT&CK: T1003.001
+// Tables: DeviceEvents
 // Author: nextlayersec
-// Last updated: 2026-12-21
+// Updated: 2026-12-21
+// Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1003.001_lsass-access-suspicious.md
+// Changed from source: Replaced has_any on a number with a bitwise test for PROCESS_VM_READ or
+//   PROCESS_DUP_HANDLE. Added DeviceId for use as a custom detection rule.
 //
 // Description:
 //   Surfaces processes opening a handle to lsass.exe with credential-dump-capable
 //   access rights, excluding known good Microsoft signers and EDR agents. Catches
 //   Mimikatz, ProcDump abuse, comsvcs.dll MiniDump, and direct syscall variants.
+//
+// Notes:
+//   Technique: T1003.001 - OS Credential Dumping: LSASS Memory
+//   Data source(s): DeviceEvents (ActionType == "OpenProcessApiCall"), DeviceProcessEvents
 
 let lookback = 1d;
 let credDumpBits = 0x50; // PROCESS_VM_READ (0x10) | PROCESS_DUP_HANDLE (0x40); covers 0x1010, 0x1410, 0x1438, 0x143A, 0x1FFFFF

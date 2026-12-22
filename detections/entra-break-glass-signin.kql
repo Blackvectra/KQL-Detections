@@ -1,6 +1,30 @@
-// Break-glass account sign-in attempt.
-// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
-// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+// Title: Break-glass account sign-in attempt
+// Severity: High
+// Status: Untested
+// MITRE ATT&CK: T1078.004
+// Tables: SigninLogs
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/entra/architecture/security-operations-privileged-accounts
+// Licensing: Needs Entra ID sign-in logs streamed to a Microsoft Sentinel workspace, which requires Entra ID
+//   P1 or P2.
+//
+// Description:
+//   Any sign-in attempt, successful or not, by an emergency access account. These accounts should be silent
+//   outside a declared emergency or a planned test, so every row needs an explanation.
+//   Set breakGlassAccounts first: with the placeholder, this returns nothing. Listing object IDs as well as
+//   UPNs keeps the rule working if an account is renamed.
+//   Response: contact the account's custodians. If nobody claims a successful sign-in, treat it as a Global
+//   Administrator compromise.
+//   Keep the real account names in the client's own tenant, not in this repository.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
 let lookback = 1d; // match to how often the rule runs
 // Required: UPNs in lower case, object IDs, or both.
 let breakGlassAccounts = dynamic(["breakglass1@example.com", "00000000-0000-0000-0000-000000000000"]);
