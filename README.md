@@ -7,11 +7,11 @@ KQL detections for Microsoft Sentinel and Microsoft Defender XDR, built for smal
 Microsoft 365 Business Premium. They focus on account takeover, mailbox abuse, risky admin changes and ransomware.
 
 Every query is a single `.kql` file. The comments at the top explain what it finds, which license and tables it needs,
-what normal activity can trigger it, and how to respond.
+and, for most, what normal activity can trigger it and how to respond.
 
 > [!IMPORTANT]
-> Only the CVE query has been run on a live tenant (2026-12-14). The detections have been checked against sample
-> data only. Run each one by hand and review its results before you turn it into an alert.
+> Only the CVE query has been run on a live tenant (2026-12-14). The detections have only
+> been run in a test emulator, most of them against sample data. Run each one by hand and review its results before you turn it into an alert.
 
 **Contents:** [Which folder to use](#which-folder-to-use) · [Detections](#detections) · [Getting started](#getting-started) ·
 [Reading the results](#reading-the-results) · [Contributing](#contributing)
