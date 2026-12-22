@@ -1,0 +1,30 @@
+// Entra ID Conditional Access policy changed or deleted.
+// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+let lookback = 1d; // match to how often the rule runs
+AuditLogs
+| where TimeGenerated > ago(lookback)
+| where OperationName in~ ("Update Conditional Access policy", "Delete Conditional Access policy",
+    "Add named location", "Update named location", "Delete named location")
+| where Result =~ "success"
+| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         Name = tostring(TargetResources[0].displayName),
+         OldPolicy = parse_json(tostring(TargetResources[0].modifiedProperties[0].oldValue)),
+         NewPolicy = parse_json(tostring(TargetResources[0].modifiedProperties[0].newValue))
+| extend OldState = tostring(OldPolicy.state), NewState = tostring(NewPolicy.state)
+| extend OldUsers = OldPolicy.conditions.users, NewUsers = NewPolicy.conditions.users
+| extend AddedExclusions = array_concat(
+    set_difference(coalesce(NewUsers.excludeUsers, dynamic([])), coalesce(OldUsers.excludeUsers, dynamic([]))),
+    set_difference(coalesce(NewUsers.excludeGroups, dynamic([])), coalesce(OldUsers.excludeGroups, dynamic([]))),
+    set_difference(coalesce(NewUsers.excludeRoles, dynamic([])), coalesce(OldUsers.excludeRoles, dynamic([]))))
+| extend Change = case(
+    OperationName =~ "Delete Conditional Access policy", "Policy deleted",
+    OperationName has "named location", "Named location changed",
+    OldState =~ "enabled" and NewState !~ "enabled", "Policy no longer enforced",
+    array_length(AddedExclusions) > 0, "Exclusions added",
+    "Policy modified")
+| extend Severity = iff(Change in ("Policy deleted", "Policy no longer enforced", "Exclusions added"), "High", "Medium")
+| project TimeGenerated, Severity, Change, Name, Actor, ActorIP, OldState, NewState, AddedExclusions,
+    OperationName, OldPolicy, NewPolicy, CorrelationId
+| order by Severity asc, TimeGenerated desc

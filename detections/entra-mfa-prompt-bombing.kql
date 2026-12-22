@@ -1,0 +1,30 @@
+// Entra ID repeated MFA failures (prompt bombing).
+// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+let lookback = 1d; // match to how often the rule runs
+let window = 30m;
+let failureThreshold = 5;    // failed MFA challenges per user in one window
+let approvalWindow = 1h;     // how long after the last failure a success still counts
+let Bursts = SigninLogs
+    | where TimeGenerated > ago(lookback)
+    | where ResultType == "500121" // authentication failed during the MFA request
+    | summarize Failures = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated),
+        FailureIPs = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 5)
+        by UserId, UserPrincipalName, WindowStart = bin(TimeGenerated, window)
+    | where Failures >= failureThreshold;
+let Approvals = Bursts
+    | project UserId, WindowStart, LastFailure
+    | join kind=inner (
+        SigninLogs
+        | where TimeGenerated > ago(lookback)
+        | where ResultType == "0" and AuthenticationRequirement =~ "multiFactorAuthentication"
+        | project UserId, SuccessTime = TimeGenerated, SuccessIP = IPAddress
+      ) on UserId
+    | where SuccessTime between (LastFailure .. (LastFailure + approvalWindow))
+    | summarize arg_min(SuccessTime, SuccessIP) by UserId, WindowStart;
+Bursts
+| join kind=leftouter Approvals on UserId, WindowStart
+| extend Severity = iff(isnotnull(SuccessTime), "High", "Medium")
+| project TimeGenerated = LastFailure, Severity, UserPrincipalName, UserId, Failures, FirstFailure, LastFailure,
+    SuccessTime, SuccessIP, FailureIPs, Apps
+| order by Severity asc, TimeGenerated desc

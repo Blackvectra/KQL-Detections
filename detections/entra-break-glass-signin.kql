@@ -1,0 +1,14 @@
+// Break-glass account sign-in attempt.
+// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+let lookback = 1d; // match to how often the rule runs
+// Required: UPNs in lower case, object IDs, or both.
+let breakGlassAccounts = dynamic(["breakglass1@example.com", "00000000-0000-0000-0000-000000000000"]);
+SigninLogs
+| where TimeGenerated > ago(lookback)
+| where tolower(UserPrincipalName) in (breakGlassAccounts) or UserId in (breakGlassAccounts)
+| extend Outcome = iff(ResultType == "0", "Success", "Failed or interrupted")
+| project TimeGenerated, Outcome, UserPrincipalName, UserId, IPAddress,
+    Country = tostring(LocationDetails.countryOrRegion), City = tostring(LocationDetails.city),
+    AppDisplayName, ClientAppUsed, AuthenticationRequirement, ResultType, ResultDescription, UserAgent, CorrelationId
+| order by TimeGenerated desc

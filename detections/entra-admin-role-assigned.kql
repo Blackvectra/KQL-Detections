@@ -1,0 +1,31 @@
+// Entra ID admin role assigned.
+// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+let lookback = 1d; // match to how often the rule runs
+let privilegedRoles = dynamic(["Global Administrator", "Privileged Role Administrator", "Privileged Authentication Administrator",
+    "Authentication Administrator", "Conditional Access Administrator", "Security Administrator", "Exchange Administrator",
+    "SharePoint Administrator", "User Administrator", "Application Administrator", "Cloud Application Administrator",
+    "Hybrid Identity Administrator", "Intune Administrator", "Helpdesk Administrator", "Domain Name Administrator",
+    "Partner Tier2 Support"]);
+AuditLogs
+| where TimeGenerated > ago(lookback)
+| where OperationName in~ ("Add member to role", "Add eligible member to role", "Add scoped member to role",
+    "Add member to role outside of PIM (permanent)",
+    "Add member to role in PIM completed (permanent)", "Add member to role in PIM completed (timebound)",
+    "Add eligible member to role in PIM completed (permanent)", "Add eligible member to role in PIM completed (timebound)")
+| where Result =~ "success"
+| extend ActorUser = tostring(InitiatedBy.user.userPrincipalName), ActorApp = tostring(InitiatedBy.app.displayName)
+// PIM writes a directory record as itself for each activation; the PIM records above cover real assignments.
+| where not(OperationName =~ "Add member to role" and ActorApp =~ "MS-PIM")
+| extend Details = tostring(TargetResources)
+// Directory records keep the role in a modified property. PIM records name it as the first target.
+| extend Role = coalesce(extract(@'"displayName":"Role\.DisplayName"[^}]*"newValue":"\\"([^"\\]+)', 1, Details),
+                         tostring(TargetResources[0].displayName)),
+         Target = coalesce(extract(@'"userPrincipalName":"([^"]+)"', 1, Details), tostring(TargetResources[0].displayName), tostring(TargetResources[0].id))
+| summarize TimeGenerated = min(TimeGenerated), Operations = make_set(OperationName, 5),
+    Actors = make_set(coalesce(ActorUser, ActorApp), 5), ActorIP = max(tostring(InitiatedBy.user.ipAddress)),
+    CorrelationIds = make_set(CorrelationId, 5)
+    by Target, Role, Window = bin(TimeGenerated, 10m)
+| extend Severity = iff(Role in~ (privilegedRoles), "High", "Medium")
+| project TimeGenerated, Severity, Target, Role, Actors, ActorIP, Operations, CorrelationIds
+| order by Severity asc, TimeGenerated desc

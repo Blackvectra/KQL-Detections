@@ -20,6 +20,22 @@ Microsoft Defender XDR and Sentinel detections, hunting queries, exposure querie
 | [LLM API access from a script or unusual process](detections/llm-api-access-unusual-process.kql) | Medium | T1102, T1071.001, T1059 | `DeviceNetworkEvents` |
 | [Nightmare-Eclipse LPE tools and BeigeBurrow agent](detections/nightmare-eclipse-beigeburrow.kql) | High | T1068, T1572, T1071, T1059.003, T1685 | `DeviceProcessEvents`, `DeviceNetworkEvents`, `DeviceFileEvents`, `DeviceEvents` |
 
+#### Microsoft 365 and Entra ID
+
+All need a Microsoft Sentinel workspace. They ran correctly on simulated records, but are untested on a live tenant. The break-glass
+query finds nothing until you set `breakGlassAccounts`.
+
+| Query | Severity | ATT&CK | Tables |
+|---|---|---|---|
+| [Entra ID device code sign-in](detections/entra-device-code-signin.kql) | High | T1528, T1078.004 | `SigninLogs` |
+| [Entra ID application consent or permission granted](detections/entra-app-consent-granted.kql) | Medium | T1528, T1098.003 | `AuditLogs` |
+| [Entra ID credential added to an application](detections/entra-app-credential-added.kql) | High | T1098.001 | `AuditLogs` |
+| [Mailbox forwarding set or mailbox access granted](detections/mailbox-forwarding-or-access-granted.kql) | High | T1114.003, T1098.002 | `OfficeActivity` |
+| [Entra ID admin role assigned](detections/entra-admin-role-assigned.kql) | High | T1098.003 | `AuditLogs` |
+| [Entra ID Conditional Access policy changed or deleted](detections/entra-conditional-access-weakened.kql) | High | T1556.009 | `AuditLogs` |
+| [Break-glass account sign-in attempt](detections/entra-break-glass-signin.kql) | High | T1078.004 | `SigninLogs` |
+| [Entra ID repeated MFA failures (prompt bombing)](detections/entra-mfa-prompt-bombing.kql) | Medium | T1621 | `SigninLogs` |
+
 #### Indicator matching
 
 Each takes your own list of phishing hosts. All are untested.

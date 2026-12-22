@@ -1,0 +1,25 @@
+// Mailbox forwarding set or mailbox access granted.
+// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+let lookback = 1d; // match to how often the rule runs
+let orgDomains = dynamic([]); // your accepted domains, lower case, e.g. dynamic(["example.com"])
+let systemAccounts = @"(?i)^NT AUTHORITY\\SYSTEM";
+OfficeActivity
+| where TimeGenerated > ago(lookback)
+| where Operation in~ ("Set-Mailbox", "Add-MailboxPermission", "Add-RecipientPermission")
+| where not(UserId matches regex systemAccounts)
+// Parameters is a JSON array of {"Name","Value"} pairs. A missing parameter gives an empty string.
+| extend ForwardSmtp = extract(@'"Name"\s*:\s*"ForwardingSmtpAddress"\s*,\s*"Value"\s*:\s*"([^"]*)"', 1, Parameters),
+         ForwardInternal = extract(@'"Name"\s*:\s*"ForwardingAddress"\s*,\s*"Value"\s*:\s*"([^"]*)"', 1, Parameters),
+         Identity = extract(@'"Name"\s*:\s*"Identity"\s*,\s*"Value"\s*:\s*"([^"]*)"', 1, Parameters),
+         Grantee = extract(@'"Name"\s*:\s*"(?:User|Trustee)"\s*,\s*"Value"\s*:\s*"([^"]*)"', 1, Parameters),
+         AccessRights = extract(@'"Name"\s*:\s*"AccessRights"\s*,\s*"Value"\s*:\s*"([^"]*)"', 1, Parameters)
+| extend ForwardTo = replace_regex(coalesce(ForwardSmtp, ForwardInternal), @"(?i)^smtp:", "")
+// Clearing forwarding leaves the value empty, so it is not reported.
+| where Operation !~ "Set-Mailbox" or isnotempty(ForwardTo)
+| extend ForwardDomain = tolower(extract(@"@([^@>\s]+)$", 1, ForwardTo))
+| extend ExternalForward = array_length(orgDomains) > 0 and isnotempty(ForwardDomain) and ForwardDomain !in (orgDomains)
+| extend Change = iff(Operation =~ "Set-Mailbox", "Mailbox forwarding set", "Mailbox access granted")
+| project TimeGenerated, Change, Actor = UserId, ClientIP, Mailbox = coalesce(Identity, OfficeObjectId),
+    ForwardTo, ExternalForward, Grantee, AccessRights, Operation, ResultStatus, Parameters
+| order by ExternalForward desc, TimeGenerated desc

@@ -1,0 +1,24 @@
+title: 'Entra ID admin role assigned'
+status: untested
+severity: high
+author: Matthew Levorson
+language: kql
+mitre_attack:
+- T1098.003
+tables:
+- AuditLogs
+created: '2026-12-22'
+updated: '2026-12-22'
+references:
+- https://learn.microsoft.com/entra/identity/monitoring-health/reference-audit-activities
+- https://learn.microsoft.com/entra/architecture/security-operations-privileged-accounts
+licensing: |-
+  Needs Entra ID audit logs streamed to a Microsoft Sentinel workspace.
+description: |-
+  An account, group or application was made a member of, or eligible for, an Entra ID role. Severity is High for the roles in privilegedRoles and Medium for the rest.
+  A direct assignment can be logged by both the directory and PIM, so records for the same target and role within 10 minutes are returned as one row.
+  Routine PIM activations are left out: they are expected daily activity for eligible administrators.
+  Known benign activity: planned onboarding of administrators, and partner relationships. Match to a change record.
+  Response: remove the assignment, then investigate the actor's account before the target's.
+  Coverage: roles gained through membership of a role-assignable group are not covered, and neither are Azure resource roles.
+  Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a manual hunt.

@@ -1,0 +1,18 @@
+// Entra ID device code sign-in.
+// Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+// Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+let lookback = 1d; // match to how often the rule runs
+let approvedUsers = dynamic([]); // lower case UPNs, e.g. dynamic(["meetingroom1@example.com"])
+let approvedIPs = dynamic([]);   // known egress IPs
+let brokerAppId = "29d9ed98-a469-4536-ade2-f981bc1d605e"; // Microsoft Authentication Broker
+SigninLogs
+| where TimeGenerated > ago(lookback)
+| where ResultType == "0"
+| where AuthenticationProtocol =~ "deviceCode"
+| where tolower(UserPrincipalName) !in (approvedUsers) and IPAddress !in (approvedIPs)
+| extend AuthBroker = AppId == brokerAppId
+| project TimeGenerated, UserPrincipalName, IPAddress, AutonomousSystemNumber,
+    Country = tostring(LocationDetails.countryOrRegion), City = tostring(LocationDetails.city),
+    AppDisplayName, ResourceDisplayName, AuthBroker, UserAgent, RiskLevelDuringSignIn,
+    ConditionalAccessStatus, SessionId, CorrelationId
+| order by AuthBroker desc, TimeGenerated desc
