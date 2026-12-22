@@ -32,5 +32,6 @@ let lookback = 1d; // match to how often the rule runs
 
 - `Status` is **Draft**, **Untested** or **Testing** until the query has been run on a live tenant.
 - Defender custom detection rules must return `Timestamp`, `DeviceId` and `ReportId` for device tables.
+- Use only current [MITRE ATT&CK](https://attack.mitre.org/) IDs. An old ID redirects to its replacement on that site.
 - Put allowlists and thresholds in `let` statements at the top, and leave allowlists empty.
 - Add the query to the table in `README.md`.
