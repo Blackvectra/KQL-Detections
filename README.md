@@ -91,8 +91,8 @@ Run it by hand; it cannot be an alert rule.
 
 | Detection | Severity | ATT&CK |
 |---|---|---|
-| [Delivered phish with an attachment and a credential harvester link](plan-2/attachment-link-credential-harvester.kql) | Medium | [T1566.001](https://attack.mitre.org/techniques/T1566/001/), [T1204.002](https://attack.mitre.org/techniques/T1204/002/), [T1656](https://attack.mitre.org/techniques/T1656/) |
-| [Risky sign-in followed by an inbox rule change](plan-2/risky-signin-mailbox-rule.kql) | High | [T1078.004](https://attack.mitre.org/techniques/T1078/004/), [T1564.008](https://attack.mitre.org/techniques/T1564/008/), [T1098.005](https://attack.mitre.org/techniques/T1098/005/) |
+| [Delivered phish with an attachment and a credential harvester link](plan-2/attachment-link-credential-harvester.kql) | Medium | [T1566.001](https://attack.mitre.org/techniques/T1566/001/), [T1204.002](https://attack.mitre.org/techniques/T1204/002/), [T1684.001](https://attack.mitre.org/techniques/T1684/001/) |
+| [Risky sign-in followed by an inbox rule change](plan-2/risky-signin-mailbox-rule.kql) | High | [T1078.004](https://attack.mitre.org/techniques/T1078/004/), [T1564.008](https://attack.mitre.org/techniques/T1564/008/), [T1114.003](https://attack.mitre.org/techniques/T1114/003/) |
 
 ## Getting started
 
