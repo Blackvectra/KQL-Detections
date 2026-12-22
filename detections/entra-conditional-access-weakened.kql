@@ -1,0 +1,54 @@
+// Title: Entra ID Conditional Access policy changed or deleted
+// Severity: High
+// Status: Untested
+// MITRE ATT&CK: T1556.009
+// Tables: AuditLogs
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/entra/identity/monitoring-health/reference-audit-activities
+// Licensing: Needs Entra ID audit logs streamed to a Microsoft Sentinel workspace.
+//
+// Description:
+//   A Conditional Access policy was changed or deleted, or a named location was added, changed or deleted.
+//   Attackers with admin access do this to remove MFA or to make their own address trusted.
+//   Severity is High when a policy was deleted, was switched from enabled to off or report-only, or had users,
+//   groups or roles added to its exclusions. Other changes are Medium.
+//   Known benign activity: planned policy work. Match to a change record.
+//   Response: restore the policy from OldPolicy, then investigate the actor's account.
+//   Coverage: weaker grant controls or a narrower scope are reported as Medium, not High. A user added to an
+//   already excluded group is not covered.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d; // match to how often the rule runs
+AuditLogs
+| where TimeGenerated > ago(lookback)
+| where OperationName in~ ("Update Conditional Access policy", "Delete Conditional Access policy",
+    "Add named location", "Update named location", "Delete named location")
+| where Result =~ "success"
+| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         Name = tostring(TargetResources[0].displayName),
+         OldPolicy = parse_json(tostring(TargetResources[0].modifiedProperties[0].oldValue)),
+         NewPolicy = parse_json(tostring(TargetResources[0].modifiedProperties[0].newValue))
+| extend OldState = tostring(OldPolicy.state), NewState = tostring(NewPolicy.state)
+| extend OldUsers = OldPolicy.conditions.users, NewUsers = NewPolicy.conditions.users
+| extend AddedExclusions = array_concat(
+    set_difference(coalesce(NewUsers.excludeUsers, dynamic([])), coalesce(OldUsers.excludeUsers, dynamic([]))),
+    set_difference(coalesce(NewUsers.excludeGroups, dynamic([])), coalesce(OldUsers.excludeGroups, dynamic([]))),
+    set_difference(coalesce(NewUsers.excludeRoles, dynamic([])), coalesce(OldUsers.excludeRoles, dynamic([]))))
+| extend Change = case(
+    OperationName =~ "Delete Conditional Access policy", "Policy deleted",
+    OperationName has "named location", "Named location changed",
+    OldState =~ "enabled" and NewState !~ "enabled", "Policy no longer enforced",
+    array_length(AddedExclusions) > 0, "Exclusions added",
+    "Policy modified")
+| extend Severity = iff(Change in ("Policy deleted", "Policy no longer enforced", "Exclusions added"), "High", "Medium")
+| project TimeGenerated, Severity, Change, Name, Actor, ActorIP, OldState, NewState, AddedExclusions,
+    OperationName, OldPolicy, NewPolicy, CorrelationId
+| order by Severity asc, TimeGenerated desc

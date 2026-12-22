@@ -1,0 +1,58 @@
+// Title: Entra ID admin role assigned
+// Severity: High
+// Status: Untested
+// MITRE ATT&CK: T1098.003
+// Tables: AuditLogs
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/entra/identity/monitoring-health/reference-audit-activities
+// Reference: https://learn.microsoft.com/entra/architecture/security-operations-privileged-accounts
+// Licensing: Needs Entra ID audit logs streamed to a Microsoft Sentinel workspace.
+//
+// Description:
+//   An account, group or application was made a member of, or eligible for, an Entra ID role. Severity is High
+//   for the roles in privilegedRoles and Medium for the rest.
+//   A direct assignment can be logged by both the directory and PIM, so records for the same target and role
+//   within 10 minutes are returned as one row.
+//   Routine PIM activations are left out: they are expected daily activity for eligible administrators.
+//   Known benign activity: planned onboarding of administrators, and partner relationships. Match to a change
+//   record.
+//   Response: remove the assignment, then investigate the actor's account before the target's.
+//   Coverage: roles gained through membership of a role-assignable group are not covered, and neither are
+//   Azure resource roles.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d; // match to how often the rule runs
+let privilegedRoles = dynamic(["Global Administrator", "Privileged Role Administrator", "Privileged Authentication Administrator",
+    "Authentication Administrator", "Conditional Access Administrator", "Security Administrator", "Exchange Administrator",
+    "SharePoint Administrator", "User Administrator", "Application Administrator", "Cloud Application Administrator",
+    "Hybrid Identity Administrator", "Intune Administrator", "Helpdesk Administrator", "Domain Name Administrator",
+    "Partner Tier2 Support"]);
+AuditLogs
+| where TimeGenerated > ago(lookback)
+| where OperationName in~ ("Add member to role", "Add eligible member to role", "Add scoped member to role",
+    "Add member to role outside of PIM (permanent)",
+    "Add member to role in PIM completed (permanent)", "Add member to role in PIM completed (timebound)",
+    "Add eligible member to role in PIM completed (permanent)", "Add eligible member to role in PIM completed (timebound)")
+| where Result =~ "success"
+| extend ActorUser = tostring(InitiatedBy.user.userPrincipalName), ActorApp = tostring(InitiatedBy.app.displayName)
+// PIM writes a directory record as itself for each activation; the PIM records above cover real assignments.
+| where not(OperationName =~ "Add member to role" and ActorApp =~ "MS-PIM")
+| extend Details = tostring(TargetResources)
+// Directory records keep the role in a modified property. PIM records name it as the first target.
+| extend Role = coalesce(extract(@'"displayName":"Role\.DisplayName"[^}]*"newValue":"\\"([^"\\]+)', 1, Details),
+                         tostring(TargetResources[0].displayName)),
+         Target = coalesce(extract(@'"userPrincipalName":"([^"]+)"', 1, Details), tostring(TargetResources[0].displayName), tostring(TargetResources[0].id))
+| summarize TimeGenerated = min(TimeGenerated), Operations = make_set(OperationName, 5),
+    Actors = make_set(coalesce(ActorUser, ActorApp), 5), ActorIP = max(tostring(InitiatedBy.user.ipAddress)),
+    CorrelationIds = make_set(CorrelationId, 5)
+    by Target, Role, Window = bin(TimeGenerated, 10m)
+| extend Severity = iff(Role in~ (privilegedRoles), "High", "Medium")
+| project TimeGenerated, Severity, Target, Role, Actors, ActorIP, Operations, CorrelationIds
+| order by Severity asc, TimeGenerated desc

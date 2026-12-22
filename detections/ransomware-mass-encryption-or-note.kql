@@ -1,16 +1,46 @@
-// Ransomware Impact: Mass File Encryption or Ransom Note Drop
-// MITRE ATT&CK: T1486 Data Encrypted for Impact (Impact)
-// Data source: DeviceFileEvents (Microsoft Defender for Endpoint Plan 2)
-// Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
-//   table" error means this tenant was not assessed; it is not a clean result.
-// Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was
-//   recorded, not that the environment is safe.
-// Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours or more often.
-// Response: a hit means encryption may be in progress. Isolate the device first, then investigate.
-// Tuning: thresholds are starting points; raise them only if a verified sync or build tool trips them.
+// Title: Ransomware Impact: Mass File Encryption or Ransom Note Drop
+// Severity: Critical
+// Status: Draft
+// MITRE ATT&CK: T1486
+// Tables: DeviceFileEvents
+// Author: Matthew Levorson
+// Created: 2026-12-12
+// Updated: 2026-12-22
+//
+// Description:
+//   Detects active encryption: a single process renaming 100 or more files from at least three different
+//   extensions to a new extension within five minutes, or 50 or more when they span five extensions and three
+//   folders (download, editor and installer temporary extensions excluded), or the same note-like file (README,
+//   DECRYPT, HOW_TO_RESTORE and similar) written to 10 or more folders within five minutes outside development
+//   and package paths. Replaces the separate mass file rename rule.
+//
+//   Data source: DeviceFileEvents (Microsoft Defender for Endpoint Plan 2). The table is not available on
+//   Defender for Endpoint Plan 1 or Defender for Business tenants; "Failed to resolve table" there means not
+//   assessed, not clean. Devices protected by a non-Microsoft EDR are not covered.
+//
+//   Deployment: custom detection rule ready (returns Timestamp, DeviceId, ReportId from the latest event in
+//   each window); recommended frequency every 24 hours, or hourly where the license allows. Thresholds are
+//   starting points; tune `allowedProcesses` only after verifying path and signer.
+//
+//   Response: a hit means encryption may be in progress. Isolate the device immediately, then investigate. On
+//   a file server, encryption over SMB from another host appears as the System process; never allowlist
+//   System. Thresholds and note pattern tuned by Matthew Levorson 2026-12-12. Not yet validated against a live
+//   tenant.
+//
+// Notes:
+//   MITRE ATT&CK: T1486 Data Encrypted for Impact (Impact)
+//   Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
+//     table" error means this tenant was not assessed; it is not a clean result.
+//   Coverage: devices onboarded to Defender for Endpoint only. Zero rows means no matching activity was
+//     recorded, not that the environment is safe.
+//   Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours or more often.
+//   Response: a hit means encryption may be in progress. Isolate the device first, then investigate.
+//   Tuning: thresholds are starting points; raise them only if a verified sync or build tool trips them.
+
 let lookback = 1d;
 let window = 5m;
 let renameThreshold = 100;    // files renamed by one process in one window
+let spreadThreshold = 50;     // lower bar when the files span 5+ source extensions and 3+ folders
 let noteFolderThreshold = 10; // folders receiving the same note-like file in one window
 // Extensions produced by downloads, editors and installers; not encryption.
 let benignNewExt = dynamic(["tmp", "temp", "crdownload", "part", "partial", "download", "opdownload", "swp", "lock"]);
@@ -23,14 +53,18 @@ let Renames = DeviceFileEvents
     | where Timestamp > ago(lookback) and ActionType == "FileRenamed"
     | where InitiatingProcessFileName !in~ (allowedProcesses)
     | extend NewExt = tolower(extract(@"\.([^.\\]{1,16})$", 1, FileName)),
-             OldExt = tolower(extract(@"\.([^.\\]{1,16})$", 1, PreviousFileName))
+             OldExt = tolower(extract(@"\.([^.\\]{1,16})$", 1, PreviousFileName)),
+             // FolderPath can include the file name; strip it so Folders counts folders, not files.
+             Dir = iff(FolderPath endswith strcat(@"\", FileName),
+                       substring(FolderPath, 0, strlen(FolderPath) - strlen(FileName) - 1), FolderPath)
     | where isnotempty(NewExt) and NewExt != OldExt and NewExt !in (benignNewExt)
-    | summarize arg_max(Timestamp, DeviceId, ReportId), Files = count(), OldExtensions = dcount(OldExt),
+    | summarize arg_max(Timestamp, DeviceId, ReportId), Files = count(), OldExtensions = dcount(OldExt), Folders = dcount(Dir),
         NewExtensions = make_set(NewExt, 5), Sample = make_set(FileName, 5),
         Account = any(InitiatingProcessAccountName), Command = any(InitiatingProcessCommandLine)
         by DeviceName, InitiatingProcessFileName, WindowStart = bin(Timestamp, window)
     // Many source extensions converging on one new extension indicates encryption, not one app's temp files.
-    | where Files >= renameThreshold and OldExtensions >= 3
+    | where (Files >= renameThreshold and OldExtensions >= 3)
+         or (Files >= spreadThreshold and OldExtensions >= 5 and Folders >= 3)
     | extend Signal = "Mass rename to a new extension";
 let Notes = DeviceFileEvents
     | where Timestamp > ago(lookback) and ActionType == "FileCreated"

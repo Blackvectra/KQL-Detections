@@ -1,17 +1,49 @@
-// AI Abuse: LLM API Access from a Script or Unusual Process
-// MITRE ATT&CK: T1102 Web Service; T1071.001 Application Layer Protocol: Web Protocols;
-//   T1059 Command and Scripting Interpreter
-// Data source: DeviceNetworkEvents (Microsoft Defender for Endpoint Plan 2)
-// Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
-//   table" error means this tenant was not assessed; it is not a clean result.
-// Coverage: devices onboarded to Defender for Endpoint only. RemoteUrl is empty when Defender cannot see
-//   the host name, so those connections are missed. Zero rows is not proof of absence.
-// Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours.
-// Rationale: malware such as LameHug (Hugging Face API) and the PromptLock ransomware proof of concept
-//   (local Ollama API) ask an LLM for commands at run time. Browsers and installed AI apps are excluded;
-//   scripts, LOLBins and executables in user-writable folders are what this reports.
-// Known benign activity: developers and automation using Python or PowerShell with an AI SDK. Add
-//   verified tools to approvedProcesses (file name, lower case) after checking path and signer.
+// Title: AI Abuse: LLM API Access from a Script or Unusual Process
+// Severity: Medium
+// Status: Draft
+// MITRE ATT&CK: T1102, T1071.001, T1059
+// Tables: DeviceNetworkEvents
+// Author: Matthew Levorson
+// Created: 2026-12-12
+// Updated: 2026-12-12
+//
+// Description:
+//   Detects connections to public large language model APIs (OpenAI, Azure OpenAI, Anthropic, Google Gemini,
+//   Hugging Face, DeepSeek, Mistral, Groq, OpenRouter, Together) or to a local Ollama server, made by a script
+//   interpreter, a living-off-the-land binary, or an executable running from a user-writable folder. Browsers
+//   and installed AI desktop apps are not flagged.
+//
+//   Why it matters: malware has started using LLMs at run time to generate commands or encryption code, so it
+//   carries no static payload to signature. Public examples include LameHug (APT28, Hugging Face API, 2025)
+//   and the PromptLock ransomware proof of concept (local model through the Ollama API, 2025). The same
+//   pattern also surfaces staff scripts sending company data to unapproved AI services.
+//
+//   Data source: DeviceNetworkEvents (Microsoft Defender for Endpoint Plan 2). Not available on Defender for
+//   Endpoint Plan 1 or Defender for Business tenants; "Failed to resolve table" there means not assessed, not
+//   clean. RemoteUrl is only populated when Defender can see the host name; a connection without it is missed.
+//
+//   Deployment: custom detection rule ready (returns Timestamp, DeviceId, ReportId); recommended frequency
+//   every 24 hours. Expect developer and automation noise on first run; add approved tools to
+//   `approvedProcesses` after verifying path and signer.
+//
+//   Response: identify the script or binary and what started it. An unknown executable from AppData, Temp or
+//   ProgramData calling an LLM API should be treated as possible malware: isolate and collect the file. Not
+//   yet validated against a live tenant.
+//
+// Notes:
+//   MITRE ATT&CK: T1102 Web Service; T1071.001 Application Layer Protocol: Web Protocols;
+//     T1059 Command and Scripting Interpreter
+//   Licensing: not available on Defender for Endpoint P1 or Defender for Business. A "Failed to resolve
+//     table" error means this tenant was not assessed; it is not a clean result.
+//   Coverage: devices onboarded to Defender for Endpoint only. RemoteUrl is empty when Defender cannot see
+//     the host name, so those connections are missed. Zero rows is not proof of absence.
+//   Deployment: custom detection rule ready (Timestamp, DeviceId, ReportId); run every 24 hours.
+//   Rationale: malware such as LameHug (Hugging Face API) and the PromptLock ransomware proof of concept
+//     (local Ollama API) ask an LLM for commands at run time. Browsers and installed AI apps are excluded;
+//     scripts, LOLBins and executables in user-writable folders are what this reports.
+//   Known benign activity: developers and automation using Python or PowerShell with an AI SDK. Add
+//     verified tools to approvedProcesses (file name, lower case) after checking path and signer.
+
 let lookback = 1d;
 let llmApiHosts = dynamic(["api.openai.com", "openai.azure.com", "api.anthropic.com",
     "generativelanguage.googleapis.com", "api-inference.huggingface.co", "router.huggingface.co",

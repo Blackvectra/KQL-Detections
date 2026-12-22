@@ -1,0 +1,56 @@
+// Title: Entra ID repeated MFA failures (prompt bombing)
+// Severity: Medium
+// Status: Untested
+// MITRE ATT&CK: T1621
+// Tables: SigninLogs
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/entra/identity/authentication/howto-mfa-reporting
+// Licensing: Needs Entra ID sign-in logs streamed to a Microsoft Sentinel workspace, which requires Entra ID
+//   P1 or P2.
+//
+// Description:
+//   A user failed or ignored several MFA challenges in a short time. The password was accepted each time, so
+//   treat the password as known to someone else. Severity is High when an MFA sign-in then succeeded within
+//   the next hour, which is the pattern of a user giving in.
+//   Known benign activity: a new phone, poor signal, or an app retrying in the background. Check whether
+//   FailureIPs match the user's usual locations.
+//   Response: contact the user by phone. If they did not start the sign-ins, reset the password and revoke
+//   sessions.
+//   Coverage: failures are counted in fixed windows, so a burst split across two windows can fall below the
+//   threshold. Error 500121 also covers wrong codes and timeouts, not only denied prompts.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d; // match to how often the rule runs
+let window = 30m;
+let failureThreshold = 5;    // failed MFA challenges per user in one window
+let approvalWindow = 1h;     // how long after the last failure a success still counts
+let Bursts = SigninLogs
+    | where TimeGenerated > ago(lookback)
+    | where ResultType == "500121" // authentication failed during the MFA request
+    | summarize Failures = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated),
+        FailureIPs = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 5)
+        by UserId, UserPrincipalName, WindowStart = bin(TimeGenerated, window)
+    | where Failures >= failureThreshold;
+let Approvals = Bursts
+    | project UserId, WindowStart, LastFailure
+    | join kind=inner (
+        SigninLogs
+        | where TimeGenerated > ago(lookback)
+        | where ResultType == "0" and AuthenticationRequirement =~ "multiFactorAuthentication"
+        | project UserId, SuccessTime = TimeGenerated, SuccessIP = IPAddress
+      ) on UserId
+    | where SuccessTime between (LastFailure .. (LastFailure + approvalWindow))
+    | summarize arg_min(SuccessTime, SuccessIP) by UserId, WindowStart;
+Bursts
+| join kind=leftouter Approvals on UserId, WindowStart
+| extend Severity = iff(isnotnull(SuccessTime), "High", "Medium")
+| project TimeGenerated = LastFailure, Severity, UserPrincipalName, UserId, Failures, FirstFailure, LastFailure,
+    SuccessTime, SuccessIP, FailureIPs, Apps
+| order by Severity asc, TimeGenerated desc

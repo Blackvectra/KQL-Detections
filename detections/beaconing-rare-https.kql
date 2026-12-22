@@ -1,8 +1,13 @@
 // Title: Beacon-like outbound HTTPS to rare destination
-// Technique: T1071.001 - Application Layer Protocol: Web Protocols
-// Data source(s): DeviceNetworkEvents (Defender XDR / MDE)
+// Severity: Medium
+// Status: Testing
+// MITRE ATT&CK: T1071.001
+// Tables: DeviceNetworkEvents
 // Author: nextlayersec
-// Last updated: 2026-12-21
+// Updated: 2026-12-21
+// Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1071.001_beaconing-rare-https.md
+// Changed from source: ConnPerMinute is now a decimal; integer division made the 0.5 threshold behave as 1.
+//   Added DeviceId and ReportId for use as a custom detection rule.
 //
 // Description:
 //   Surfaces workstation hosts making sustained outbound HTTPS connections
@@ -12,6 +17,10 @@
 //
 //   This is a rarity + persistence rule, not a signature match — tune the
 //   thresholds to your environment.
+//
+// Notes:
+//   Technique: T1071.001 - Application Layer Protocol: Web Protocols
+//   Data source(s): DeviceNetworkEvents (Defender XDR / MDE)
 
 let lookback = 1d;
 let minConnections = 30;             // sustained activity from one host

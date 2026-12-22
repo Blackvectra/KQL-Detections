@@ -1,8 +1,14 @@
 // Title: RDP from unusual source
-// Technique: T1021.001 - Remote Services: Remote Desktop Protocol
-// Data source(s): DeviceLogonEvents (Defender XDR / MDE), SecurityEvent (Windows EVTX)
+// Severity: Medium
+// Status: Testing
+// MITRE ATT&CK: T1021.001
+// Tables: DeviceLogonEvents
 // Author: nextlayersec
-// Last updated: 2026-12-21
+// Updated: 2026-12-21
+// Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1021.001_rdp-unusual-source.md
+// Changed from source: Failed logons are now counted only in the 10 minutes before each success; the source
+//   joined failures from any time in the window and repeated rows. Added DeviceId for use as a custom detection
+//   rule.
 //
 // Description:
 //   Surfaces successful RDP logons where the source IP is NOT on the
@@ -24,6 +30,10 @@
 //   Severity dial:
 //     High → B_External OR B_SuccessAfterFails
 //     Med  → B_UnexpectedInt without the burst pattern
+//
+// Notes:
+//   Technique: T1021.001 - Remote Services: Remote Desktop Protocol
+//   Data source(s): DeviceLogonEvents (Defender XDR / MDE), SecurityEvent (Windows EVTX)
 
 let lookback = 1d;
 

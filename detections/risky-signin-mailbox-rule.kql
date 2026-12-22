@@ -1,9 +1,12 @@
 // Title: Entra ID risky sign-in followed by mailbox-rule creation
-// Technique: T1078.004 - Valid Accounts: Cloud Accounts (post-AiTM)
-// Related: T1564.008 - Email Hiding Rules; T1098.005 - Account Manipulation
-// Data source(s): SigninLogs (Entra ID) + OfficeActivity (Exchange UAL) — Sentinel
+// Severity: High
+// Status: Testing
+// MITRE ATT&CK: T1078.004, T1564.008, T1098.005
+// Tables: OfficeActivity, SigninLogs
 // Author: nextlayersec
-// Last updated: 2026-06-04
+// Updated: 2026-06-04
+// Source: https://github.com/Blackvectra/nextlayersec-guides/blob/main/detections/kql/T1078.004_risky-signin-mailbox-rule.md
+// Changed from source: Replaced unsupported JMESPath filters with extract() on Parameters.
 //
 // Description:
 //   Highest-fidelity post-AiTM-phish detection. After an attacker rides a
@@ -16,6 +19,11 @@
 //
 //   Pair with the AiTM phishing-kit TTP write-up at:
 //     threat-intelligence/ttps/aitm-phishing-kits.md
+//
+// Notes:
+//   Technique: T1078.004 - Valid Accounts: Cloud Accounts (post-AiTM)
+//   Related: T1564.008 - Email Hiding Rules; T1098.005 - Account Manipulation
+//   Data source(s): SigninLogs (Entra ID) + OfficeActivity (Exchange UAL) — Sentinel
 
 let lookback = 1d;
 let pairWindow = 10m;

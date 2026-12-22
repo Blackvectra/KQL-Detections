@@ -1,0 +1,56 @@
+// Title: Entra ID application consent or permission granted
+// Severity: Medium
+// Status: Untested
+// MITRE ATT&CK: T1528, T1098.003
+// Tables: AuditLogs
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/security/zero-trust/security-operations-playbook-compromised-malicious-app
+// Reference: https://learn.microsoft.com/entra/architecture/security-operations-applications
+// Licensing: Needs Entra ID audit logs streamed to a Microsoft Sentinel workspace.
+//
+// Description:
+//   An application was granted access to tenant data, by user consent, admin consent, a delegated permission
+//   grant or an app role assignment. Illicit consent gives an attacker mail and file access that survives a
+//   password reset and MFA change.
+//   One consent writes several audit records, so records sharing a CorrelationId are returned as one row.
+//   HighRiskPermissions lists the mail, file, directory and role permissions found. Severity is High when
+//   there is at least one.
+//   Known benign activity: administrators onboarding a SaaS product. Confirm the publisher, who approved it
+//   and the permissions requested.
+//   Response: disable the enterprise application's sign-in, revoke its grants, and review what it accessed.
+//   Coverage: only the permissions named in highRisk are rated High. Review Medium rows too.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d; // match to how often the rule runs
+// Permissions that expose mail, files or the directory. Extend to suit.
+let highRisk = @"\b((?:Mail\.(?:ReadWrite|Read|Send)|MailboxSettings\.ReadWrite|EWS\.AccessAsUser\.All|full_access_as_(?:app|user)|Files\.(?:ReadWrite|Read)\.All|Sites\.(?:FullControl|ReadWrite|Read|Manage)\.All|Directory\.(?:ReadWrite\.All|AccessAsUser\.All)|RoleManagement\.ReadWrite\.Directory|AppRoleAssignment\.ReadWrite\.All|Application\.ReadWrite\.All|User\.ReadWrite\.All|Group\.ReadWrite\.All))\b";
+let approvedApps = dynamic([]); // application display names you have reviewed
+AuditLogs
+| where TimeGenerated > ago(lookback)
+| where OperationName in~ ("Consent to application", "Add delegated permission grant", "Add app role assignment to service principal")
+| where Result =~ "success"
+| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         Details = tostring(TargetResources),
+         // Only the consent record names the application as its first target.
+         ConsentApp = iff(OperationName =~ "Consent to application", tostring(TargetResources[0].displayName), "")
+| extend GrantApp = extract(@'"displayName":"ServicePrincipal\.DisplayName"[^}]*"newValue":"\\"([^"\\]+)', 1, Details)
+| extend AdminConsent = Details matches regex @'ConsentContext\.IsAdminConsent"[^}]*True'
+| summarize TimeGenerated = min(TimeGenerated), Operations = make_set(OperationName, 5),
+    ConsentApp = max(ConsentApp), GrantApp = max(GrantApp), AdminConsent = max(toint(AdminConsent)) == 1,
+    ActorIP = max(ActorIP), AllDetails = strcat_array(make_list(Details, 20), " ")
+    by CorrelationId, Actor
+| extend Application = coalesce(ConsentApp, GrantApp)
+| where Application !in~ (approvedApps)
+| extend HighRiskPermissions = set_union(extract_all(highRisk, AllDetails), dynamic([]))
+| extend Severity = iff(array_length(HighRiskPermissions) > 0, "High", "Medium")
+| project TimeGenerated, Severity, Actor, ActorIP, Application, AdminConsent, HighRiskPermissions,
+    Operations, AllDetails, CorrelationId
+| order by Severity asc, TimeGenerated desc
