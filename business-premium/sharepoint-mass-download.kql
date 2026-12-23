@@ -1,0 +1,61 @@
+// Title: Mass download from SharePoint or OneDrive
+// Severity: Medium
+// Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with the Microsoft 365 connector (SharePoint).
+// MITRE ATT&CK: T1213.002, T1530
+// Tables: OfficeActivity
+// Author: Matthew Levorson
+// Created: 2026-12-23
+// Updated: 2026-12-23
+// Reference: https://learn.microsoft.com/purview/audit-log-activities#file-and-page-activities
+//
+// Description:
+//   A user downloaded an unusually large number of different files within one hour. Attackers do this after
+//   taking over an account, and leavers do it before they go.
+//   A row needs at least minFiles files and more than spikeFactor times the user's busiest hour in the
+//   baseline period. Severity is High when an address used is new for that user, otherwise Medium. Users with
+//   no baseline are Medium.
+//   Known benign activity: project handovers, migrations and backup tools. Confirm with the user by phone.
+//   Response: if the user does not recognize it, revoke sessions, reset the password, then review Sites and
+//   SampleFiles for sensitive data.
+//   Coverage: OneDrive sync is left out because setting up a new computer looks the same. Set includeSync to
+//   true to add it. Slow downloads below the threshold are missed, and a burst that crosses the hour is split
+//   in two. Files opened in the browser are not counted.
+//   Deployment: set lookback to match how often the rule runs. The rule needs a 14 day query period for the
+//   baseline.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d;       // match to how often the rule runs
+let baseline = 14d;      // earlier activity, used to learn each user's normal volume and addresses
+let minFiles = 100;      // different files in one hour
+let spikeFactor = 3;     // times the user's busiest earlier hour
+let includeSync = false; // true also counts files pulled down by the OneDrive sync client
+let excludedUsers = dynamic([]); // backup or migration accounts, e.g. dynamic(["backup@example.com"])
+let Downloads = OfficeActivity
+| where TimeGenerated > ago(baseline)
+| where OfficeWorkload in~ ("SharePoint", "OneDrive")
+| where Operation =~ "FileDownloaded" or (includeSync and Operation =~ "FileSyncDownloadedFull")
+| where UserId !in~ (excludedUsers) and UserId !~ "app@sharepoint"
+| extend User = tolower(UserId);
+let Usual = Downloads
+| where TimeGenerated <= ago(lookback)
+| summarize HourFiles = dcount(OfficeObjectId), HourIPs = make_set(ClientIP, 100) by User, bin(TimeGenerated, 1h)
+| summarize BusiestHour = max(HourFiles), UsualIPs = make_set(HourIPs, 500) by User;
+Downloads
+| where TimeGenerated > ago(lookback)
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Files = dcount(OfficeObjectId),
+    IPs = make_set(ClientIP, 20), Sites = make_set(Site_Url, 10), SampleFiles = make_set(SourceFileName, 20),
+    UserAgents = make_set(UserAgent, 5)
+    by User, Window = bin(TimeGenerated, 1h)
+| where Files >= minFiles
+| join kind=leftouter Usual on User
+| extend HasBaseline = isnotnull(BusiestHour), BusiestHour = coalesce(BusiestHour, 0)
+| where Files > BusiestHour * spikeFactor
+| extend NewIPs = iff(HasBaseline, set_difference(IPs, UsualIPs), dynamic([]))
+| extend Severity = iff(array_length(NewIPs) > 0, "High", "Medium")
+| project TimeGenerated = StartTime, Severity, User, Files, BusiestHour, HasBaseline, IPs, NewIPs, Sites, SampleFiles,
+    UserAgents, EndTime
+| order by Severity asc, Files desc

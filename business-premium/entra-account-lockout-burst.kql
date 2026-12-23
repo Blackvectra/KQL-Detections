@@ -1,0 +1,53 @@
+// Title: Burst of accounts disabled, deleted or reset
+// Severity: High
+// Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID audit logs.
+// MITRE ATT&CK: T1531
+// Tables: AuditLogs
+// Author: Matthew Levorson
+// Created: 2026-12-23
+// Updated: 2026-12-23
+// Reference: https://learn.microsoft.com/entra/identity/monitoring-health/reference-audit-activities
+//
+// Description:
+//   One account disabled, deleted or reset the passwords of several users within an hour. Attackers do this to
+//   lock people out during ransomware or extortion.
+//   Severity is High when any account was disabled or deleted, and Medium when passwords were only reset.
+//   Known benign activity: planned offboarding, directory sync, and your own response to an incident. Match to
+//   a ticket.
+//   Response: use a break-glass account to disable the actor and revoke its sessions first, then restore the
+//   users. Deleted users can be restored for 30 days.
+//   Coverage: fewer than minUsers users is not reported; lower it for very small tenants. A burst that crosses
+//   the hour is split in two. Self-service password resets are left out.
+//   Deployment: run it hourly if you can, and set lookback to match.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d; // match to how often the rule runs
+let minUsers = 5;  // different users affected by one account in one hour
+let excludedActors = dynamic([]); // directory sync or HR provisioning accounts, by user name or application name
+let removals = dynamic(["Disable account", "Delete user", "Hard Delete user"]);
+let resets = dynamic(["Reset user password", "Reset password (by admin)"]);
+AuditLogs
+| where TimeGenerated > ago(lookback)
+| where OperationName in~ (removals) or OperationName in~ (resets)
+| where Result =~ "success"
+| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName), "Unknown"),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         TargetId = tostring(TargetResources[0].id),
+         Target = coalesce(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName), tostring(TargetResources[0].id))
+// Self-service resets are written by this Microsoft service account, or by the user for themselves.
+| where Actor !startswith "fim_password_service" and Actor !~ Target
+| where Actor !in~ (excludedActors)
+| extend Removal = OperationName in~ (removals)
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Users = dcount(TargetId),
+    Removed = dcountif(TargetId, Removal), PasswordsReset = dcountif(TargetId, not(Removal)),
+    Targets = make_set(Target, 50), Operations = make_set(OperationName, 5),
+    ActorIPs = make_set_if(ActorIP, isnotempty(ActorIP), 10)
+    by Actor, Window = bin(TimeGenerated, 1h)
+| where Users >= minUsers
+| extend Severity = iff(Removed > 0, "High", "Medium")
+| project TimeGenerated = StartTime, Severity, Actor, ActorIPs, Users, Removed, PasswordsReset, Targets, Operations, EndTime
+| order by Severity asc, Users desc

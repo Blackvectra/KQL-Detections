@@ -1,0 +1,64 @@
+// Title: Account or guest created by an unusual account
+// Severity: Medium
+// Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID audit logs.
+// MITRE ATT&CK: T1136.003
+// Tables: AuditLogs
+// Author: Matthew Levorson
+// Created: 2026-12-23
+// Updated: 2026-12-23
+// Reference: https://learn.microsoft.com/entra/identity/monitoring-health/reference-audit-activities
+// Reference: https://learn.microsoft.com/entra/architecture/security-operations-user-accounts
+//
+// Description:
+//   Someone who has not created accounts recently created a user or invited a guest. Attackers add an account
+//   of their own so they can return after the first one is cleaned up. One row per creator.
+//   Severity is High when a new account was also given an Entra ID role in the same period, otherwise Medium.
+//   Known benign activity: a small tenant adds people rarely, so a normal new starter can show here. Users who
+//   invite their first guest do too. Match to a ticket.
+//   Response: disable the new account, then investigate the creator's sign-ins.
+//   Coverage: a creator who made accounts during the baseline period is not reported, so an attacker using
+//   the regular admin's account is missed unless a role is also given; those are always reported.
+//   Deployment: set lookback to match how often the rule runs. The rule needs a 14 day query period for the
+//   baseline.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d;  // match to how often the rule runs
+let baseline = 14d; // creators active in this period before the lookback are treated as usual
+let excludedCreators = dynamic([]); // sync or HR provisioning accounts, by user name or application name
+let Created = AuditLogs
+| where TimeGenerated > ago(baseline)
+| where OperationName in~ ("Add user", "Invite external user", "Invite internal user to B2B collaboration")
+| where Result =~ "success"
+| extend Creator = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName), "Unknown"),
+         CreatorIP = tostring(InitiatedBy.user.ipAddress)
+| where Creator !in~ (excludedCreators);
+let UsualCreators = Created
+| where TimeGenerated <= ago(lookback)
+| distinct Creator;
+let NewRoleHolders = AuditLogs
+| where TimeGenerated > ago(lookback)
+| where OperationName startswith "Add member to role" or OperationName startswith "Add eligible member to role"
+| where Result =~ "success"
+| mv-expand Item = TargetResources
+| where tostring(Item.type) =~ "User"
+| distinct AccountId = tostring(Item.id);
+Created
+| where TimeGenerated > ago(lookback)
+| extend AccountId = tostring(TargetResources[0].id),
+         InvitedEmail = extract(@'"InvitedUserEmailAddress"\s*,\s*"value"\s*:\s*"([^"]+)"', 1, tostring(AdditionalDetails))
+| extend Account = coalesce(InvitedEmail, tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName), AccountId)
+| extend GivenRole = isnotempty(AccountId) and AccountId in (NewRoleHolders)
+| extend UnusualCreator = Creator !in (UsualCreators)
+| where UnusualCreator or GivenRole
+| summarize TimeGenerated = min(TimeGenerated), Accounts = make_set(Account, 50), AccountCount = dcount(Account),
+    AccountsWithRole = make_set_if(Account, GivenRole, 20), Operations = make_set(OperationName, 5),
+    CreatorIPs = make_set_if(CreatorIP, isnotempty(CreatorIP), 10), CorrelationIds = make_set(CorrelationId, 20)
+    by Creator, UnusualCreator
+| extend Severity = iff(array_length(AccountsWithRole) > 0, "High", "Medium")
+| project TimeGenerated, Severity, Creator, UnusualCreator, AccountCount, Accounts, AccountsWithRole, CreatorIPs, Operations,
+    CorrelationIds
+| order by Severity asc, TimeGenerated desc

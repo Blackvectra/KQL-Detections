@@ -1,0 +1,59 @@
+// Title: Files shared externally or by anonymous link
+// Severity: Medium
+// Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with the Microsoft 365 connector (SharePoint).
+// MITRE ATT&CK: T1537
+// Tables: OfficeActivity
+// Author: Matthew Levorson
+// Created: 2026-12-23
+// Updated: 2026-12-23
+// Reference: https://learn.microsoft.com/purview/audit-log-sharing
+//
+// Description:
+//   A user shared SharePoint or OneDrive content outside the organization. Sharing keeps working after a
+//   password reset, so it is a quiet way to take data. One row per user per day.
+//   A row is returned for any of these:
+//     - an anonymous ("Anyone") link was created
+//     - something was shared with a personal mailbox such as Gmail
+//     - at least burstItems different items were shared externally
+//   Severity is High for a burst and Medium for the rest. Ordinary sharing with a business partner is not
+//   reported.
+//   Known benign activity: sending files to customers. Add regular partners to trustedDomains. If the
+//   business uses Anyone links every day, set reportAnonymousLinks to false; bursts are still reported.
+//   Response: ask the user, remove the link or guest, then look for AnonymousLinkUsed on the same item.
+//   Coverage: one shared folder counts as one item, whatever it holds. Teams chat attachments appear as
+//   OneDrive sharing. Links to people inside the organization are not covered.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d; // match to how often the rule runs
+let burstItems = 10; // different items shared externally by one user in a day
+let reportAnonymousLinks = true; // false: single Anyone links are not reported
+let trustedDomains = dynamic([]); // regular partners, lower case, e.g. dynamic(["partner.example"])
+let personalDomains = dynamic(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+    "yahoo.com", "ymail.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "mail.com"]);
+OfficeActivity
+| where TimeGenerated > ago(lookback)
+| where OfficeWorkload in~ ("SharePoint", "OneDrive")
+| extend Anonymous = Operation =~ "AnonymousLinkCreated"
+| where Anonymous
+    or (Operation in~ ("AddedToSecureLink", "SharingInvitationCreated", "SharingSet") and TargetUserOrGroupType =~ "Guest")
+| extend Target = tolower(TargetUserOrGroupName)
+// A guest account is named like jane_partner.example#ext#@tenant, so the real domain is before #ext#.
+| extend TargetDomain = coalesce(extract(@"_([^_#]+)#ext#", 1, Target), extract(@"@([^@>\s]+)$", 1, Target))
+| where Anonymous or TargetDomain !in (trustedDomains)
+| extend Personal = not(Anonymous) and TargetDomain in (personalDomains)
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Items = dcount(OfficeObjectId),
+    AnonymousLinks = dcountif(OfficeObjectId, Anonymous), PersonalShares = dcountif(OfficeObjectId, Personal),
+    Targets = make_set_if(Target, isnotempty(Target), 20), SampleItems = make_set(OfficeObjectId, 20),
+    IPs = make_set(ClientIP, 10), Operations = make_set(Operation, 5)
+    by User = tolower(UserId), Day = bin(TimeGenerated, 1d)
+| where Items >= burstItems or PersonalShares > 0 or (reportAnonymousLinks and AnonymousLinks > 0)
+| extend Severity = iff(Items >= burstItems, "High", "Medium")
+| project TimeGenerated = StartTime, Severity, User, Items, AnonymousLinks, PersonalShares, Targets, SampleItems, IPs,
+    Operations, EndTime
+| order by Severity asc, Items desc
