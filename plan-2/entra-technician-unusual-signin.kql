@@ -1,0 +1,74 @@
+// Title: Technician sign-in from a new country, client or risky session
+// Severity: High
+// Status: Untested
+// Requires: Entra ID P2. Fills EntraIdSignInEvents in Defender XDR advanced hunting.
+// MITRE ATT&CK: T1199, T1078.004
+// Tables: EntraIdSignInEvents
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-22
+// Reference: https://learn.microsoft.com/defender-xdr/advanced-hunting-entraidsigninevents-table
+//
+// Description:
+//   A successful sign-in by an MSP technician or admin that breaks from that account's own history. One
+//   stolen technician session can reach every client tenant, so these accounts get a tighter rule.
+//   Signals: a country not seen in the baseline; a client app not seen in the baseline; medium or high
+//   sign-in risk; or an unmanaged device with both an operating system and an IP address not seen before.
+//   OtherTenants is the number of resource tenants reached beyond the first, to show possible client reach.
+//   Set watchedAccounts to the staff who can reach client tenants. Empty means every member account.
+//   Known benign activity: travel, a new phone or laptop, a VPN exit in another country.
+//   Response: call the technician on a known number. If they do not recognize it, revoke sessions, reset the
+//   password, review new MFA methods and devices, then check activity in each client tenant reached.
+//   Misses: same country attackers on a familiar operating system with no risk score; accounts with less
+//   than minHistoryDays of history, which are judged on risk only; network owner (ASN), which this table
+//   does not hold. After one day an attacker's country becomes part of the baseline, so act on the first alert.
+//   Deployment: custom detection rule, every 24 hours (that frequency reads 30 days, which the baseline needs).
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+
+let lookback = 1d;       // match to how often the rule runs
+let baseline = 30d;      // history to compare with; 30 days is the most advanced hunting keeps
+let minHistoryDays = 5;  // days with sign-ins needed before "new" means anything
+let watchedAccounts = dynamic([]); // lower case UPNs, e.g. dynamic(["tech1@example.com"])
+let trustedIPs = dynamic([]);      // office or VPN egress IPs
+let signins = EntraIdSignInEvents
+    | where Timestamp > ago(baseline)
+    | where ErrorCode == 0 and isnotempty(AccountObjectId)
+    | where IsGuestUser != true
+    | where array_length(watchedAccounts) == 0 or tolower(AccountUpn) in (watchedAccounts)
+    // Windows 10 and Windows 11 are one family, so an upgrade is not a new system.
+    | extend OsFamily = case(OSPlatform startswith "Windows", "Windows", OSPlatform startswith "Mac", "macOS",
+        OSPlatform startswith "iOS", "iOS", OSPlatform startswith "Android", "Android",
+        OSPlatform startswith "Linux", "Linux", OSPlatform);
+let history = signins
+    | where Timestamp <= ago(lookback)
+    | summarize HistoryDays = dcount(bin(Timestamp, 1d)), KnownCountries = make_set_if(Country, isnotempty(Country)),
+        KnownApps = make_set_if(ClientAppUsed, isnotempty(ClientAppUsed)), KnownOs = make_set_if(OsFamily, isnotempty(OsFamily)),
+        KnownIPs = make_set(IPAddress, 10000)
+        by AccountObjectId;
+signins
+| where Timestamp > ago(lookback)
+| where IPAddress !in (trustedIPs)
+| join kind=leftouter history on AccountObjectId
+| extend HasHistory = coalesce(HistoryDays, 0) >= minHistoryDays
+| extend NewCountry = HasHistory and isnotempty(Country) and not(set_has_element(KnownCountries, Country)),
+    NewClientApp = HasHistory and isnotempty(ClientAppUsed) and not(set_has_element(KnownApps, ClientAppUsed)),
+    NewUnmanagedDevice = HasHistory and isnotempty(OsFamily) and coalesce(toint(IsManaged), 0) != 1
+        and not(set_has_element(KnownOs, OsFamily)) and not(set_has_element(KnownIPs, IPAddress)),
+    // 50 is medium and 100 is high. States 1 to 3 are confirmed safe, remediated and dismissed.
+    RiskySignIn = RiskLevelDuringSignIn >= 50 and RiskState !in (1, 2, 3)
+| where NewCountry or NewClientApp or NewUnmanagedDevice or RiskySignIn
+| summarize arg_max(Timestamp, ReportId, AccountUpn, City, UserAgent, SessionId), FirstSeen = min(Timestamp), SignIns = count(),
+    NewCountry = countif(NewCountry) > 0, NewClientApp = countif(NewClientApp) > 0, NewUnmanagedDevice = countif(NewUnmanagedDevice) > 0,
+    RiskySignIn = countif(RiskySignIn) > 0, MaxRisk = max(RiskLevelDuringSignIn), ClientApps = make_set(ClientAppUsed, 10),
+    OperatingSystems = make_set(OSPlatform, 10), Applications = make_set(Application, 10),
+    TenantsReached = make_set_if(ResourceTenantId, isnotempty(ResourceTenantId), 50),
+    UsualCountries = take_any(KnownCountries), HistoryDays = take_any(HistoryDays)
+    by AccountObjectId, IPAddress, Country
+| extend Signals = strcat_array(set_difference(pack_array(iff(NewCountry, "New country", ""), iff(NewClientApp, "New client app", ""),
+    iff(NewUnmanagedDevice, "New unmanaged device", ""), iff(RiskySignIn, "Risky sign-in", "")), dynamic([""])), "; ")
+| extend OtherTenants = max_of(array_length(TenantsReached) - 1, 0)
+| project Timestamp, FirstSeen, AccountUpn, Signals, IPAddress, Country, City, UsualCountries, MaxRisk, SignIns, OtherTenants,
+    ClientApps, OperatingSystems, Applications, TenantsReached, UserAgent, SessionId, HistoryDays, AccountObjectId, ReportId
+| order by OtherTenants desc, Timestamp desc

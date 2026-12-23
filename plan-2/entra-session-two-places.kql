@@ -1,0 +1,72 @@
+// Title: One Entra ID session used from two places
+// Severity: Medium
+// Status: Untested
+// Requires: Entra ID P2. Fills EntraIdSignInEvents in Defender XDR advanced hunting.
+// MITRE ATT&CK: T1550.004, T1539
+// Tables: EntraIdSignInEvents
+// Author: Matthew Levorson
+// Created: 2026-12-22
+// Updated: 2026-12-23
+// Reference: https://learn.microsoft.com/defender-xdr/advanced-hunting-entraidsigninevents-table
+//
+// Description:
+//   One session ID used in a way one person on one device cannot explain. A stolen cookie or token from an
+//   adversary-in-the-middle page or infostealer keeps the victim's session ID, and MFA is already satisfied.
+//   Signals: the session moved faster than an airliner between two sign-ins at least minKm apart; or it
+//   appeared on a different operating system, from a different IP address, than where it started.
+//   Known benign activity: VPN or proxy changes, mobile carriers that geolocate far away, and services that
+//   sign in for the user from Microsoft addresses. Add those to trustedIPs or excludedApps after review.
+//   Response: ask the user about both locations. If they cannot explain it, revoke sessions, reset the
+//   password, then check inbox rules, MFA methods and app consents made since FirstSeen.
+//   Misses: an attacker near the victim, on the same operating system family; sessions older than
+//   sessionWindow; sign-ins with no session ID or location; a theft where the attacker signed in first and
+//   the victim never used that session.
+//   Deployment: custom detection rule, every 24 hours (that frequency reads 30 days, which covers sessionWindow).
+//   Run this or business-premium/entra-session-new-location.kql, not both. That one uses Sentinel instead of P2.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+
+let lookback = 1d;        // match to how often the rule runs
+let sessionWindow = 7d;   // how far back to look for where the session started
+let minKm = 500;          // ignore shorter moves; IP geolocation is approximate
+let maxKmPerHour = 900;   // roughly airliner speed
+let trustedIPs = dynamic([]);   // VPN or proxy egress IPs
+let excludedApps = dynamic([]); // application names that sign in from a service address
+let events = materialize(EntraIdSignInEvents
+    | where Timestamp > ago(sessionWindow)
+    | where ErrorCode == 0 and isnotempty(SessionId) and isnotempty(AccountObjectId) and isnotempty(IPAddress)
+    | where IPAddress !in (trustedIPs) and Application !in~ (excludedApps)
+    | extend OsFamily = case(OSPlatform startswith "Windows", "Windows", OSPlatform startswith "Mac", "macOS",
+        OSPlatform startswith "iOS", "iOS", OSPlatform startswith "Android", "Android",
+        OSPlatform startswith "Linux", "Linux", OSPlatform),
+        Lat = todouble(Latitude), Lon = todouble(Longitude)
+    | project Timestamp, ReportId, AccountObjectId, AccountUpn, SessionId, IPAddress, Country, City, OsFamily, Lat, Lon,
+        Application, UserAgent, IsManaged);
+let travel = events
+    | where isnotnull(Lat) and isnotnull(Lon)
+    | sort by AccountObjectId asc, SessionId asc, Timestamp asc
+    // Read every previous value before filtering; prev() after a filter would point at the wrong row.
+    | extend PrevSession = prev(SessionId), PrevAccount = prev(AccountObjectId), FromTime = prev(Timestamp), FromIP = prev(IPAddress),
+        FromCountry = prev(Country), FromOs = prev(OsFamily), FromLat = prev(Lat), FromLon = prev(Lon)
+    | where PrevSession == SessionId and PrevAccount == AccountObjectId and FromIP != IPAddress
+    | extend Km = round(geo_distance_2points(FromLon, FromLat, Lon, Lat) / 1000.0)
+    | where Timestamp > ago(lookback) and Km >= minKm
+    | extend Hours = max_of(datetime_diff('second', Timestamp, FromTime) / 3600.0, 0.01)
+    | where Km / Hours > maxKmPerHour
+    | extend Signal = "Impossible travel";
+let newSystem = events
+    | where isnotempty(OsFamily)
+    | summarize arg_min(Timestamp, IPAddress, Country, OsFamily) by AccountObjectId, SessionId
+    | project AccountObjectId, SessionId, FromTime = Timestamp, FromIP = IPAddress, FromCountry = Country, FromOs = OsFamily
+    | join kind=inner (events | where Timestamp > ago(lookback) and isnotempty(OsFamily)) on AccountObjectId, SessionId
+    | where OsFamily != FromOs and IPAddress != FromIP
+    | extend Signal = "Different operating system";
+union travel, newSystem
+| summarize arg_max(Timestamp, ReportId, AccountUpn, FromTime, FromIP, FromCountry, FromOs, IPAddress, Country, City, OsFamily, IsManaged, UserAgent),
+    FirstSeen = min(Timestamp), Signals = make_set(Signal), MaxKm = max(Km), Applications = make_set(Application, 10),
+    IPAddresses = make_set(IPAddress, 20)
+    by AccountObjectId, SessionId
+| project Timestamp, FirstSeen, AccountUpn, Signals = strcat_array(array_sort_asc(Signals), "; "), FromTime, FromIP, FromCountry, FromOs,
+    IPAddress, Country, City, OsFamily, MaxKm, IsManaged, Applications, IPAddresses, UserAgent, SessionId, AccountObjectId, ReportId
+| order by Timestamp desc

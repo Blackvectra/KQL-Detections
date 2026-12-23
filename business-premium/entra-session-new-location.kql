@@ -26,6 +26,7 @@
 //   phishing proxy that keeps the whole session on one address. This is a lead to investigate, not proof.
 //   Deployment: set lookback to match how often the rule runs. Non-interactive logs are large and billed by
 //   volume; shorten history if the query is slow.
+//   With Entra ID P2, plan-2/entra-session-two-places.kql is an alternative. Run one of them, not both.
 //
 // Notes:
 //   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.

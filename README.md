@@ -21,7 +21,7 @@ and, for most, what normal activity can trigger it and how to respond.
 | Folder | Queries | What the tenant needs |
 |---|---|---|
 | [`business-premium/`](business-premium) | 19 | Microsoft 365 Business Premium. The detections also need a Microsoft Sentinel workspace; the CVE query does not. |
-| [`plan-2/`](plan-2) | 18 | Defender for Endpoint Plan 2, Defender for Office 365 Plan 2 or Entra ID P2, depending on the query. |
+| [`plan-2/`](plan-2) | 20 | Defender for Endpoint Plan 2, Defender for Office 365 Plan 2 or Entra ID P2, depending on the query. |
 
 Business Premium does not include Plan 2 of these products. Sentinel is billed separately through Azure. Exchange, SharePoint and
 Teams activity is free to ingest; Entra ID sign-in and audit logs are charged by volume.
@@ -107,6 +107,8 @@ Run it by hand; it cannot be an alert rule.
 |---|---|---|
 | [Delivered phish with an attachment and a credential harvester link](plan-2/attachment-link-credential-harvester.kql) | Medium | [T1566.001](https://attack.mitre.org/techniques/T1566/001/), [T1204.002](https://attack.mitre.org/techniques/T1204/002/), [T1684.001](https://attack.mitre.org/techniques/T1684/001/) |
 | [Risky sign-in followed by an inbox rule change](plan-2/risky-signin-mailbox-rule.kql) | High | [T1078.004](https://attack.mitre.org/techniques/T1078/004/), [T1564.008](https://attack.mitre.org/techniques/T1564/008/), [T1114.003](https://attack.mitre.org/techniques/T1114/003/) |
+| [One Entra ID session used from two places](plan-2/entra-session-two-places.kql) | Medium | [T1550.004](https://attack.mitre.org/techniques/T1550/004/), [T1539](https://attack.mitre.org/techniques/T1539/) |
+| [Technician sign-in from a new country, client or risky session](plan-2/entra-technician-unusual-signin.kql) | High | [T1199](https://attack.mitre.org/techniques/T1199/), [T1078.004](https://attack.mitre.org/techniques/T1078/004/) |
 
 ## Getting started
 
@@ -120,6 +122,7 @@ Run it by hand; it cannot be an alert rule.
    | [Break-glass account sign-in attempt](business-premium/entra-break-glass-signin.kql) | `breakGlassAccounts` | It finds nothing |
    | [RDP from an unusual source](plan-2/rdp-unusual-source.kql) | `adminSubnets`, `jumpHosts` | Unexpected internal sources are not reported |
    | [First-seen remote access tool](plan-2/ransomware-first-seen-remote-access-tool.kql) | `sanctioned` | Your own support tools are reported |
+   | [Technician sign-in from a new country, client or risky session](plan-2/entra-technician-unusual-signin.kql) | `watchedAccounts` | Every member account is checked, not just technicians |
    | [Entra ID password spray](business-premium/entra-password-spray.kql) | `distinctUserThreshold` | Tenants with fewer than 10 users are never reported |
    | [Files shared externally or by anonymous link](business-premium/sharepoint-external-sharing.kql) | `trustedDomains` | Large shares to regular partners are reported |
    | [Burst of accounts disabled, deleted or reset](business-premium/entra-account-lockout-burst.kql) | `minUsers` | Fewer than 5 users in an hour are never reported |
