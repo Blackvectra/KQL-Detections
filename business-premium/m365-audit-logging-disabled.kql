@@ -1,0 +1,47 @@
+// Title: Microsoft 365 audit logging turned off or bypassed
+// Severity: High
+// Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with the Microsoft 365 connector (Exchange).
+// MITRE ATT&CK: T1685.002
+// Tables: OfficeActivity
+// Author: Matthew Levorson
+// Created: 2026-12-23
+// Updated: 2026-12-23
+// Reference: https://learn.microsoft.com/purview/audit-log-enable-disable
+// Reference: https://learn.microsoft.com/purview/audit-mailboxes#bypass-mailbox-audit-logging
+//
+// Description:
+//   Auditing was turned off for the tenant or its mailboxes, or one account was told to leave no mailbox audit
+//   records. Attackers do this to hide what they do next, and it also blinds the other mailbox and SharePoint
+//   detections here.
+//   Known benign activity: almost none. Some backup and migration tools ask for the mailbox bypass on their
+//   service account. Match to a change record.
+//   Response: turn auditing back on, then investigate the actor. Treat the gap as unassessed, not clean.
+//   Coverage: when tenant auditing is off, no more Microsoft 365 records arrive, so this can be the last thing
+//   you see. Also alert when OfficeActivity stops receiving data. Changes to Entra ID log export and to
+//   Sentinel itself are not covered.
+//   Deployment: run it as often as you can, hourly or better, and set lookback to match.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d; // match to how often the rule runs
+OfficeActivity
+| where TimeGenerated > ago(lookback)
+| where Operation in~ ("Set-AdminAuditLogConfig", "Set-OrganizationConfig", "Set-MailboxAuditBypassAssociation")
+// Parameters is a JSON array of {"Name","Value"} pairs. A missing parameter gives an empty string.
+| extend TenantAudit = extract(@'(?i)"Name"\s*:\s*"UnifiedAuditLogIngestionEnabled"\s*,\s*"Value"\s*:\s*"\$?([^"]*)"', 1, Parameters),
+         MailboxAuditOff = extract(@'(?i)"Name"\s*:\s*"AuditDisabled"\s*,\s*"Value"\s*:\s*"\$?([^"]*)"', 1, Parameters),
+         Bypass = extract(@'(?i)"Name"\s*:\s*"AuditBypassEnabled"\s*,\s*"Value"\s*:\s*"\$?([^"]*)"', 1, Parameters),
+         Identity = extract(@'(?i)"Name"\s*:\s*"Identity"\s*,\s*"Value"\s*:\s*"([^"]*)"', 1, Parameters)
+| extend Change = case(
+    TenantAudit =~ "False", "Tenant audit log turned off",
+    MailboxAuditOff =~ "True", "Mailbox auditing turned off for the tenant",
+    Bypass =~ "True", "Mailbox auditing bypassed for one account",
+    "")
+// Turning auditing back on, and other settings in the same commands, are not reported.
+| where isnotempty(Change)
+| project TimeGenerated, Severity = "High", Change, Actor = UserId, ClientIP, Target = coalesce(Identity, OfficeObjectId),
+    Operation, ResultStatus, Parameters
+| order by TimeGenerated desc

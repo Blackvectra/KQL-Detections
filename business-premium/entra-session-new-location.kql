@@ -1,0 +1,70 @@
+// Title: Sign-in session reused from a new country or system
+// Severity: Medium
+// Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID sign-in logs. Non-interactive
+//   sign-in logs are optional but most reuse shows up there.
+// MITRE ATT&CK: T1539, T1550.004
+// Tables: SigninLogs, AADNonInteractiveUserSignInLogs
+// Author: Matthew Levorson
+// Created: 2026-12-23
+// Updated: 2026-12-23
+// Reference: https://learn.microsoft.com/entra/identity/authentication/how-to-authentication-track-linkable-identifiers
+// Reference: https://learn.microsoft.com/security/zero-trust/security-operations-playbook-token-theft
+//
+// Description:
+//   One sign-in session was used from two places that do not fit together. A session belongs to one browser or
+//   device, so this can mean its cookie or token was stolen, which gets an attacker past MFA.
+//   The first use of each session is compared with later uses. A row is returned when either is true:
+//     - the country changed
+//     - the operating system changed and so did the network
+//   Severity is High when the operating system changed, because a device does not do that. A country change
+//   alone is Medium.
+//   Known benign activity: VPN use, travel and phones roaming. Add company VPN addresses to trustedRanges.
+//   Response: revoke the user's sessions first, because a password reset alone may leave the token working.
+//   Then check MFA methods, inbox rules and app consents.
+//   Coverage: theft that is replayed from the same country on the same operating system is missed. So is a
+//   phishing proxy that keeps the whole session on one address. This is a lead to investigate, not proof.
+//   Deployment: set lookback to match how often the rule runs. Non-interactive logs are large and billed by
+//   volume; shorten history if the query is slow.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d; // match to how often the rule runs
+let history = 7d;  // how far back to look for the first use of each session
+let trustedRanges = dynamic([]); // company VPN or office addresses, e.g. dynamic(["203.0.113.0/24"])
+// isfuzzy lets the query run when the workspace has no non-interactive logs.
+let Signins = union isfuzzy=true
+    (SigninLogs
+    | where TimeGenerated > ago(history) and ResultType == "0" and isnotempty(SessionId)
+    | project TimeGenerated, UserId, UserPrincipalName, SessionId, IPAddress, Country = Location,
+        Network = AutonomousSystemNumber, OS = tostring(DeviceDetail.operatingSystem), AppDisplayName, UserAgent),
+    (AADNonInteractiveUserSignInLogs
+    | where TimeGenerated > ago(history) and ResultType == "0" and isnotempty(SessionId)
+    | project TimeGenerated, UserId, UserPrincipalName, SessionId, IPAddress, Country = Location,
+        Network = AutonomousSystemNumber, OS = tostring(parse_json(DeviceDetail).operatingSystem), AppDisplayName, UserAgent)
+| where not(coalesce(ipv4_is_in_any_range(IPAddress, trustedRanges), false))
+// Versions vary between records for one device ("Windows10", "Windows 10"), so only the family is compared.
+| extend System = case(OS contains "windows", "Windows", OS contains "ios" or OS contains "iphone", "iOS",
+    OS contains "android", "Android", OS contains "mac", "macOS", OS contains "linux", "Linux", "");
+let FirstUse = Signins
+| summarize arg_min(TimeGenerated, IPAddress, Country, Network, System) by SessionId, UserId
+| project SessionId, UserId, FirstTime = TimeGenerated, FirstIP = IPAddress, FirstCountry = Country,
+    FirstNetwork = Network, FirstSystem = System;
+Signins
+| where TimeGenerated > ago(lookback)
+| join kind=inner FirstUse on SessionId, UserId
+// An empty value means the log did not say, so it never counts as a change.
+| extend CountryChanged = isnotempty(Country) and isnotempty(FirstCountry) and Country != FirstCountry,
+         SystemChanged = isnotempty(System) and isnotempty(FirstSystem) and System != FirstSystem,
+         NetworkChanged = isnotempty(Network) and isnotempty(FirstNetwork) and Network != FirstNetwork
+| where CountryChanged or (SystemChanged and NetworkChanged)
+| summarize TimeGenerated = min(TimeGenerated), LastSeen = max(TimeGenerated), Events = count(),
+    SystemChanged = max(toint(SystemChanged)) == 1, NewIPs = make_set(IPAddress, 10), NewCountries = make_set(Country, 5),
+    NewSystems = make_set_if(System, isnotempty(System), 5), Apps = make_set(AppDisplayName, 10), UserAgents = make_set(UserAgent, 5)
+    by UserPrincipalName, UserId, SessionId, FirstTime, FirstIP, FirstCountry, FirstSystem
+| extend Severity = iff(SystemChanged, "High", "Medium")
+| project TimeGenerated, Severity, UserPrincipalName, FirstCountry, NewCountries, FirstSystem, NewSystems, FirstIP, NewIPs,
+    FirstTime, LastSeen, Events, Apps, UserAgents, SessionId, UserId
+| order by Severity asc, TimeGenerated desc

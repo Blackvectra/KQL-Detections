@@ -1,0 +1,42 @@
+// Title: Domain federation or trust changed
+// Severity: High
+// Status: Untested
+// Requires: Business Premium plus a Microsoft Sentinel workspace with Entra ID audit logs.
+// MITRE ATT&CK: T1484.002
+// Tables: AuditLogs
+// Author: Matthew Levorson
+// Created: 2026-12-23
+// Updated: 2026-12-23
+// Reference: https://learn.microsoft.com/entra/identity/hybrid/connect/how-to-connect-monitor-federation-changes
+//
+// Description:
+//   The way a domain signs in was changed, or a domain was added to the tenant. An attacker who controls a
+//   federated domain can sign in as its users without their passwords or MFA.
+//   Severity is High for federation and authentication changes and Medium for a domain being added or verified.
+//   Known benign activity: very little. Moving to or from AD FS or another sign-in provider, and adding a
+//   newly bought domain. Match every row to a change record.
+//   Response: compare the domain's federation settings with what you expect, set it back to managed if it is
+//   not yours, then investigate the actor. Treat sign-ins to that domain since the change as suspect.
+//   Coverage: only changes are reported. Review existing federated domains by hand once.
+//   Deployment: set lookback to match how often the rule runs. The 1 day default suits a daily rule or a
+//   manual hunt.
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+//   Sentinel table: run in a Microsoft Sentinel workspace, or in Defender with one connected.
+
+let lookback = 1d; // match to how often the rule runs
+let federationChanges = dynamic(["Set federation settings on domain", "Set domain authentication"]);
+let domainAdded = dynamic(["Add unverified domain", "Add verified domain", "Verify domain", "Verify email verified domain"]);
+AuditLogs
+| where TimeGenerated > ago(lookback)
+| extend Change = trim_end(@"[.\s]+", OperationName)
+| where Change in~ (federationChanges) or Change in~ (domainAdded)
+| extend Severity = iff(Change in~ (federationChanges), "High", "Medium")
+| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         Domain = tostring(TargetResources[0].displayName),
+         ModifiedProperties = TargetResources[0].modifiedProperties
+// Failed attempts are kept: someone trying this is worth knowing about.
+| project TimeGenerated, Severity, Domain, Change, Result, Actor, ActorIP, ModifiedProperties, ResultReason, CorrelationId
+| order by Severity asc, TimeGenerated desc

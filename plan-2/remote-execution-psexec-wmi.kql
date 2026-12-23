@@ -1,0 +1,53 @@
+// Title: Remote execution through PsExec, WMI or a service
+// Severity: Medium
+// Status: Untested
+// Requires: Defender for Endpoint Plan 2.
+// MITRE ATT&CK: T1047, T1569.002, T1021.002
+// Tables: DeviceProcessEvents
+// Author: Matthew Levorson
+// Created: 2026-12-23
+// Updated: 2026-12-23
+//
+// Description:
+//   A command was run on another device, or arrived from one, through the tools attackers most often use to
+//   spread: PsExec and its copies, WMI, and Windows services created remotely.
+//   Role shows which side was seen. "Source" is the device that sent the command, "Target" the one that ran it.
+//   Severity is High for output written to an ADMIN$ or C$ share, which is how the Impacket tools work, and for a
+//   remote WMI process start. The rest are Medium.
+//   Known benign activity: administrators using PsExec, and management tools that start scripts through WMI or
+//   PAExec. Add their exact command text to excludedCommands once you have confirmed it.
+//   Response: find the other device from the command line or its network logons, check whether the account
+//   should be doing this, and isolate both if not.
+//   Coverage: PowerShell remoting, RDP and scheduled tasks on another device are not covered here. "Target"
+//   rows for WMI can also be local activity, because Windows starts both the same way.
+//   Deployment: custom detection rule ready (returns Timestamp, DeviceId, ReportId).
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+
+let lookback = 1d; // match to how often the rule runs
+let excludedCommands = dynamic([]); // text from approved command lines, lower case
+let shells = dynamic(["cmd.exe", "powershell.exe", "pwsh.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "wscript.exe", "cscript.exe"]);
+DeviceProcessEvents
+| where Timestamp > ago(lookback)
+| extend Tool = tolower(FileName), Orig = tolower(ProcessVersionInfoOriginalFileName), Cmd = tolower(ProcessCommandLine),
+         Parent = tolower(InitiatingProcessFileName)
+| extend Method = case(
+    // Impacket's wmiexec and smbexec send their output to a file on the device's own ADMIN$ or C$ share.
+    Tool == "cmd.exe" and Parent in ("wmiprvse.exe", "services.exe") and Cmd matches regex @">\s*\\\\[^\\\s]+\\(admin|c)\$\\", "Output sent to an admin share",
+    // PsExec's own original file name is psexec.c, so a renamed copy is still found.
+    (Tool in ("psexec.exe", "psexec64.exe", "paexec.exe") or Orig in ("psexec.c", "psexec.exe", "paexec.exe")) and Cmd matches regex @"\s\\\\[^\\\s]+", "PsExec to another device",
+    Tool == "psexesvc.exe" or Orig == "psexesvc.exe" or (Tool startswith "paexec-" and Parent == "services.exe"), "PsExec service started",
+    (Tool == "wmic.exe" or Orig == "wmic.exe") and Cmd contains "/node:" and Cmd has "process" and Cmd has "create", "WMI process start on another device",
+    (Tool == "sc.exe" or Orig == "sc.exe") and Cmd matches regex @"\s\\\\[^\\\s]+\s+(create|config|start)\b", "Service created or changed on another device",
+    Parent == "wmiprvse.exe" and Tool in (shells), "Shell started by WMI",
+    Parent == "services.exe" and Tool in ("cmd.exe", "powershell.exe", "pwsh.exe"), "Shell started as a service",
+    "")
+| where isnotempty(Method)
+| where array_length(excludedCommands) == 0 or not(Cmd has_any (excludedCommands))
+| extend Role = iff(Method has "another device", "Source", "Target"),
+         Technique = case(Method has "WMI" or Parent == "wmiprvse.exe", "T1047", "T1569.002, T1021.002"),
+         Severity = iff(Method in ("Output sent to an admin share", "WMI process start on another device"), "High", "Medium")
+| project Timestamp, Severity, Method, Role, Technique, DeviceName, AccountDomain, AccountName, FileName, ProcessCommandLine,
+    InitiatingProcessFileName, InitiatingProcessCommandLine, DeviceId, ReportId
+| order by Severity asc, Timestamp desc

@@ -1,0 +1,65 @@
+// Title: Burst of discovery commands on one device
+// Severity: Medium
+// Status: Untested
+// Requires: Defender for Endpoint Plan 2.
+// MITRE ATT&CK: T1033, T1087, T1069, T1082, T1016, T1018, T1482
+// Tables: DeviceProcessEvents
+// Author: Matthew Levorson
+// Created: 2026-12-23
+// Updated: 2026-12-23
+//
+// Description:
+//   One account ran several different kinds of "where am I, who am I, what can I reach" commands within ten
+//   minutes. Any one of them is normal. Several together is what an attacker does after getting onto a device.
+//   Each command is put in a category, and a row needs at least minCategories different ones. Severity is High
+//   when the domain was explored (trusts, domain controllers, domain groups or an AD search tool), otherwise
+//   Medium.
+//   Known benign activity: IT staff troubleshooting, login scripts, and inventory scripts run by remote
+//   management tools. Add those tools to excludedParents by file name, which an attacker can copy.
+//   Response: read Commands in order, find what started the parent process, and isolate the device if nobody
+//   can explain it.
+//   Coverage: discovery done through PowerShell cmdlets, WMI or malware's own code starts no separate process
+//   and is missed. A burst that crosses a ten minute boundary is split in two.
+//   Deployment: custom detection rule ready (returns Timestamp, DeviceId, ReportId).
+//
+// Notes:
+//   Status: UNTESTED on a live tenant. "Failed to resolve table" means not assessed, not clean.
+
+let lookback = 1d; // match to how often the rule runs
+let minCategories = 4; // different kinds of discovery in ten minutes
+let excludedParents = dynamic([]); // management tools that run inventory scripts, lower case, e.g. dynamic(["agent.exe"])
+DeviceProcessEvents
+| where Timestamp > ago(lookback)
+| where FileName in~ ("whoami.exe", "quser.exe", "query.exe", "net.exe", "net1.exe", "nltest.exe", "systeminfo.exe", "hostname.exe",
+    "ipconfig.exe", "arp.exe", "route.exe", "nslookup.exe", "dsquery.exe", "adfind.exe")
+    or ProcessVersionInfoOriginalFileName in~ ("adfind.exe", "whoami.exe", "nltest.exe")
+| where tolower(InitiatingProcessFileName) !in (excludedParents) and tolower(InitiatingProcessParentFileName) !in (excludedParents)
+| extend Tool = tolower(FileName), Orig = tolower(ProcessVersionInfoOriginalFileName), Cmd = tolower(ProcessCommandLine)
+| extend IsNet = Tool in ("net.exe", "net1.exe")
+| extend Category = case(
+    Tool == "whoami.exe" or Orig == "whoami.exe" or Tool == "quser.exe" or (Tool == "query.exe" and Cmd has "user"), "Current users (T1033)",
+    Orig == "nltest.exe" and Cmd has_any ("domain_trusts", "trusted_domains"), "Domain trusts (T1482)",
+    Tool == "nltest.exe" and Cmd has_any ("domain_trusts", "trusted_domains"), "Domain trusts (T1482)",
+    Cmd has "trusteddomain", "Domain trusts (T1482)",
+    Tool == "nltest.exe" or Orig == "nltest.exe", "Remote systems (T1018)",
+    IsNet and Cmd matches regex @"\s(view|group\s+""?domain (controllers|computers))", "Remote systems (T1018)",
+    IsNet and Cmd matches regex @"\s(localgroup|group)\b", "Groups (T1069)",
+    IsNet and Cmd matches regex @"\s(user|accounts)\b", "Accounts (T1087)",
+    Tool in ("dsquery.exe", "adfind.exe") or Orig == "adfind.exe", "Accounts (T1087)",
+    Tool in ("systeminfo.exe", "hostname.exe"), "System details (T1082)",
+    Tool in ("ipconfig.exe", "arp.exe", "route.exe", "nslookup.exe"), "Network settings (T1016)",
+    "")
+| where isnotempty(Category)
+// Adding or changing an account is not discovery.
+| where not(IsNet and Cmd has_any ("/add", "/delete", "/active"))
+| extend Domain = Category has_any ("T1482", "T1018") or (IsNet and Cmd contains "/do") or Tool in ("dsquery.exe", "adfind.exe") or Orig == "adfind.exe"
+| summarize arg_min(Timestamp, ReportId, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessParentFileName),
+    LastCommand = max(Timestamp), Categories = make_set(Category), CategoryCount = dcount(Category),
+    Commands = make_list(ProcessCommandLine, 50), DomainExplored = max(toint(Domain)) == 1
+    by DeviceId, DeviceName, AccountDomain, AccountName, Window = bin(Timestamp, 10m)
+| where CategoryCount >= minCategories
+| extend Severity = iff(DomainExplored, "High", "Medium")
+| project Timestamp, Severity, DeviceName, AccountDomain, AccountName, CategoryCount, Categories, Commands,
+    FirstParent = InitiatingProcessFileName, FirstParentCommand = InitiatingProcessCommandLine,
+    FirstGrandparent = InitiatingProcessParentFileName, LastCommand, DeviceId, ReportId
+| order by Severity asc, Timestamp desc
