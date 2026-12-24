@@ -6,7 +6,7 @@
 // Tables: EntraIdSignInEvents
 // Author: Matthew Levorson
 // Created: 2026-12-22
-// Updated: 2026-12-23
+// Updated: 2026-12-24
 // Reference: https://learn.microsoft.com/defender-xdr/advanced-hunting-entraidsigninevents-table
 //
 // Description:
@@ -14,11 +14,13 @@
 //   adversary-in-the-middle page or infostealer keeps the victim's session ID, and MFA is already satisfied.
 //   Signals: the session moved faster than an airliner between two sign-ins at least minKm apart; or it
 //   appeared on a different operating system, from a different IP address, than where it started.
+//   A phone that changes city within one country is not reported, because mobile carriers cause that daily.
 //   Known benign activity: VPN or proxy changes, mobile carriers that geolocate far away, and services that
 //   sign in for the user from Microsoft addresses. Add those to trustedIPs or excludedApps after review.
 //   Response: ask the user about both locations. If they cannot explain it, revoke sessions, reset the
 //   password, then check inbox rules, MFA methods and app consents made since FirstSeen.
-//   Misses: an attacker near the victim, on the same operating system family; sessions older than
+//   Misses: an attacker near the victim, on the same operating system family; a stolen phone session reused
+//   in the same country by something that reports the same phone system; sessions older than
 //   sessionWindow; sign-ins with no session ID or location; a theft where the attacker signed in first and
 //   the victim never used that session.
 //   Deployment: custom detection rule, every 24 hours (that frequency reads 30 days, which covers sessionWindow).
@@ -54,6 +56,8 @@ let travel = events
     | where Timestamp > ago(lookback) and Km >= minKm
     | extend Hours = max_of(datetime_diff('second', Timestamp, FromTime) / 3600.0, 0.01)
     | where Km / Hours > maxKmPerHour
+    // Phones on mobile data are often placed in another city, so within one country they are not reported.
+    | where Country != FromCountry or not(OsFamily in ("iOS", "Android") and FromOs == OsFamily)
     | extend Signal = "Impossible travel";
 let newSystem = events
     | where isnotempty(OsFamily)
